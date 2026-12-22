@@ -180,3 +180,15 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 #wotd .lemma{font-size:32px}#wotd .vi{margin:8px 0 10px;font-size:19px}
 #wotd .sentence{font-size:17px}#wotd .src{font-size:13px}#wotd .clue{margin:12px 0 0;font-size:15px}
 @media(max-width:760px){#wotd{margin-top:16px}}
+
+/* Máy tính: hai cột luôn bằng đáy nhau, chỗ dư chia đều giữa các ô chọn */
+@media(min-width:761px){
+.home{align-items:stretch}
+.home>:first-child{display:flex;flex-direction:column}.home .fields{flex:1;align-content:space-between}
+#sum{padding-block:20px}#sum .big{display:inline-block;font-size:60px;margin-right:10px}#sum .big+p{display:inline-block;margin:0}
+#sum .counts{margin:8px 0 14px;flex-wrap:wrap;gap:2px 12px;white-space:nowrap;font-size:14.5px}#sum .counts b{display:inline;margin-right:4px;font-size:18px}
+#wotd{display:flex;flex-direction:column;padding-block:18px 22px}#wotd .when{margin-bottom:4px}
+#wotd .lemma{font-size:30px}#wotd #say{min-height:38px;padding:5px 14px;font-size:15px}
+#wotd .vi{margin:4px 0 8px}#wotd .sentence{font-size:16px;line-height:1.45}
+#wotd .clue{margin-top:auto;padding:10px 14px}#wotd .src{margin-bottom:12px}
+}

@@ -1,5 +1,5 @@
-import * as C from './core.js?v=4';
-import { dressSelect } from './select.js?v=4';
+import * as C from './core.js?v=5';
+import { dressSelect } from './select.js?v=5';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -138,7 +138,7 @@ function drawWord() {
   $('#wotd').innerHTML = `<p class="when"><b id="l-wotd">Từ của ngày</b><span>${d}/${m}/${y}</span></p>
     <div class="row"><h2 class="lemma">${esc(w.Lemma)}</h2><button id="say">Nghe</button></div>
     <p><span class="ipa">${esc(w.IPA)}</span> <span class="soft">${esc(POS[w.POS] ?? w.POS)}</span></p>
-    <p class="vi">${esc(w.Meaning_VI)}</p><p class="sentence">${mark(x)}</p><p class="src">${source(x)}</p>
+    <p class="vi">${esc(w.Meaning_VI)}</p><p class="sentence">${mark(x)}</p><p class="src">${source(x).split(': ')[0]}</p>
     ${w.Hint_VI?.trim() ? `<p class="clue"><b>Mẹo nhớ</b>${esc(w.Hint_VI)}</p>` : ''}`;
   $('#say').onclick = () => say(w.Lemma);
   wordTimer = setTimeout(drawWord, C.nextWordAt() - Date.now() + 500);
