@@ -7,4 +7,6 @@ App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp
 
 Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liên kết: Người xem". Không đổi tên sheet, tên cột hoặc `vocab_id` đã có, vì kết quả của người học gắn với `vocab_id`.
 
+Cột `Hint_VI` trong `1_Vocab_Master` là câu gợi ý ở mặt trước thẻ. Ô trống thì thẻ không có nút Gợi ý.
+
 Chạy thử trên máy: `python3 -m http.server 4173`

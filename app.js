@@ -161,13 +161,19 @@ function drawCard() {
         ${others.length ? `<details><summary>Gặp ở ${others.length} bài khác</summary>${others.map(x => `<p>${mark(x)}<br><span class="soft small">${source(x)}</span></p>`).join('')}</details>` : ''}</article>
       <div class="answer"><button class="no" id="no">Chưa nhớ<kbd>1</kbd></button><button class="yes" id="yes">Nhớ<kbd>2</kbd></button></div>`
     : `<article class="card front" style="--hue:${hue(w.Topic)}"><p class="src">${source(c.occ)}</p><p class="sentence">${mark(c.occ)}</p>
-        <p class="hint soft">${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', ôn lại từ vừa quên' : ''}</p></article>
+        <p class="hint soft">${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', ôn lại từ vừa quên' : ''}</p>
+        ${!w.Hint_VI?.trim() ? '' : s.clue ? clueBox(w) : '<button class="clue-btn" id="clue">Gợi ý<kbd>G</kbd></button>'}</article>
       <div class="answer"><button class="main one" id="flip">Lật thẻ<kbd>phím cách</kbd></button></div>`) + '</div>';
   $('#quit').onclick = () => { session = s.done || s.missed.length ? { ...s, queue: [] } : null; route(); };
   $('#undo').onclick = undo;
   if (s.open) { $('#say').onclick = () => say(w.Lemma); $('#no').onclick = () => answer(false); $('#yes').onclick = () => answer(true); swipe($('.card')); }
-  else { $('#flip').onclick = flip; $('.card').onclick = flip; }
+  else {
+    $('#flip').onclick = flip; $('.card').onclick = flip;
+    if ($('#clue')) $('#clue').onclick = e => { e.stopPropagation(); clue(); };
+  }
 }
+const clueBox = w => `<p class="clue" role="status"><b>Gợi ý</b>${esc(w.Hint_VI)}</p>`;
+function clue() { session.clue = true; $('#clue').outerHTML = clueBox(db.byId.get(session.queue[0].id)); $('#flip').focus({ preventScroll: true }); }
 function flip() { session.open = true; drawCard(); scrollTo(0, 0); }
 function answer(ok) {
   const s = session, [c, ...rest] = s.queue, day = today();
@@ -177,12 +183,12 @@ function answer(ok) {
   if (!c.retry) ok ? s.right++ : s.missed = [...s.missed, c.id];
   if (ok) { s.queue = rest; s.done++; }
   else s.queue = [...rest.slice(0, 4), { ...c, retry: true }, ...rest.slice(4)];
-  s.open = false; drawCard(); scrollTo(0, 0);
+  s.open = s.clue = false; drawCard(); scrollTo(0, 0);
 }
 function undo() {
   const u = session?.undo.pop(); if (!u) return;
   ({ state } = u); save();
-  Object.assign(session, { queue: u.queue, done: u.done, right: u.right, missed: u.missed, open: true });
+  Object.assign(session, { queue: u.queue, done: u.done, right: u.right, missed: u.missed, open: true, clue: false });
   drawCard();
 }
 function say(text) {
@@ -208,6 +214,7 @@ addEventListener('keydown', e => {
   else if (session.open && (k === '1' || k === 'arrowleft')) answer(false);
   else if (session.open && (k === '2' || k === 'arrowright')) answer(true);
   else if (session.open && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
+  else if (!session.open && k === 'g' && $('#clue')) clue();
   else if (k === 'u') undo();
   else return;
   e.preventDefault();

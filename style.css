@@ -145,3 +145,8 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 .tabs .pick{width:190px}.tabs .pick>button{margin:0;height:44px}
 @media(prefers-reduced-motion:no-preference){.menu{animation:drop .14s ease-out}.pick>button::after{transition:transform .14s}}
 @keyframes drop{from{opacity:0;transform:translateY(-6px)}}
+
+/* Gợi ý ở mặt trước thẻ */
+.clue-btn{align-self:flex-start;margin-top:14px;background:#fff3c4;border-color:var(--sun)}
+.clue{margin:14px 0 0;padding:12px 16px;border-radius:14px;background:#fff3c4}
+.clue b{display:block;font-size:14px}
