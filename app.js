@@ -1,5 +1,5 @@
-import * as C from './core.js';
-import { dressSelect } from './select.js';
+import * as C from './core.js?v=3';
+import { dressSelect } from './select.js?v=3';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -19,11 +19,12 @@ function tags(w) {
   const tag = (cls, icon, a, b) => `<li class="${cls}"><span class="icon" aria-hidden="true">${icon}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`;
   return `<ul class="tags">${tag('i' + n, n ? stars(n) : '', name, why)}${tag('h' + h, [1, 2, 3].map(i => `<i${i <= h ? ' class="on"' : ''}></i>`).join(''), hard, LEVEL[w.CEFR_Level] ?? w.CEFR_Level)}${tag('t', '<i></i>', 'Chủ đề', w.Topic)}</ul>`;
 }
+const MODE = { card: ['Lật thẻ', 'Đọc câu gốc, đoán nghĩa từ được tô vàng, rồi lật thẻ để kiểm tra.'], quiz: ['Điền từ', 'Đọc câu gốc bị khuyết một chỗ, chọn từ đúng trong bốn đáp án A, B, C, D.'] };
 const STATUS = { smart: 'Đến hạn ôn, rồi tới từ mới', new: 'Chỉ từ mới', due: 'Chỉ từ đến hạn ôn', hard: 'Từ hay sai', all: 'Tất cả' };
 
 const HUES = ['#ff8fb8', '#ff9f45', '#35cfa0', '#4bb8ff', '#a98bff', '#ff7a6b'];
 const hue = t => HUES[uniq('Topic').indexOf(t) % HUES.length] ?? HUES[0]; // màu trang trí của thẻ theo chủ đề
-let db, state = C.emptyState(), filter = { ...C.NO_FILTER, size: '20' }, session = null, offline = '', statBy = 'Topic', statCam = '', canSave = true;
+let db, state = C.emptyState(), filter = { ...C.NO_FILTER, size: '20', mode: 'card' }, session = null, offline = '', statBy = 'Topic', statCam = '', canSave = true;
 
 /* ---------- Lưu trong máy ---------- */
 function load() {
@@ -104,17 +105,18 @@ function passOptions() {
 function drawHome() {
   const valid = (k, list) => { if (filter[k] && !list.includes(filter[k])) filter[k] = C.NO_FILTER[k] ?? ''; };
   valid('topic', uniq('Topic')); valid('level', uniq('CEFR_Level')); valid('role', uniq('Question_Role')); valid('cam', cams().map(c => c[0])); valid('status', Object.keys(STATUS));
+  if (!MODE[filter.mode]) filter.mode = 'card';
   if (!filter.cam || !db.passages.some(p => (p.Passage_ID + '_').startsWith(filter.pass + '_') && p.Passage_ID.startsWith(filter.cam + '_'))) filter.pass = '';
   main.innerHTML = `<div class="home"><section class="panel"><h1>Hôm nay học gì?</h1>
-    <p class="soft">Đọc câu gốc, đoán nghĩa từ được tô vàng, rồi lật thẻ để kiểm tra.</p>
+    <div class="modes" role="group" aria-label="Kiểu bài">${Object.entries(MODE).map(([k, m]) => `<button data-mode="${k}">${m[0]}</button>`).join('')}</div><p class="soft" id="about"></p>
     <div class="fields">
       <div class="field pass"><span id="l-topic">Chủ đề</span><select id="topic">${opts([['', 'Tất cả chủ đề'], ...uniq('Topic').map(t => [t, t])], filter.topic)}</select></div>
       <div class="field"><span id="l-level">Trình độ</span><select id="level">${opts([['', 'Mọi trình độ'], ...uniq('CEFR_Level').map(t => [t, LEVEL[t] ?? t])], filter.level)}</select></div>
       <div class="field"><span id="l-cam">Cuốn Cambridge</span><select id="cam">${opts([['', 'Tất cả'], ...cams()], filter.cam)}</select></div>
       <div class="field pass"><span id="l-pass">Bài đọc</span><select id="pass"${filter.cam ? '' : ' disabled'}>${passOptions()}</select></div>
       <div class="field wide"><span id="l-role">Độ quan trọng</span><select id="role">${opts([['', 'Tất cả'], ...roles().map(t => [t, `${RANK[t] ? stars(RANK[t][0]) + ' ' : ''}${ROLE[t] ?? t}`])], filter.role)}</select></div>
-      <div class="field"><span id="l-status">Loại thẻ</span><select id="status">${opts(Object.entries(STATUS), filter.status)}</select></div>
-      <div class="field"><span id="l-size">Số thẻ mỗi lượt</span><select id="size">${opts([['10', '10 thẻ'], ['20', '20 thẻ'], ['40', '40 thẻ'], ['0', 'Không giới hạn']], filter.size)}</select></div>
+      <div class="field"><span id="l-status">Ưu tiên</span><select id="status">${opts(Object.entries(STATUS), filter.status)}</select></div>
+      <div class="field"><span id="l-size">Số từ mỗi lượt</span><select id="size">${opts([['10', '10 từ'], ['20', '20 từ'], ['40', '40 từ'], ['0', 'Không giới hạn']], filter.size)}</select></div>
     </div><div id="note"></div></section>
     <section class="panel" id="sum" aria-live="polite"></section></div>`;
   main.querySelectorAll('select').forEach(el => el.onchange = () => {
@@ -123,25 +125,28 @@ function drawHome() {
     saveFilter(); drawSum();
   });
   main.querySelectorAll('select').forEach(el => dressSelect(el, 'l-' + el.id));
+  main.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { filter.mode = b.dataset.mode; saveFilter(); drawSum(); });
   drawSum();
 }
 function drawSum() {
+  main.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === filter.mode));
+  $('#about').textContent = MODE[filter.mode][1];
   const r = C.pick(db, state, filter, today()), n = filter.size === '0' ? r.list.length : Math.min(+filter.size, r.list.length);
-  const none = !r.all.length ? 'Không có từ nào khớp. Hãy bỏ bớt một điều kiện lọc.' : 'Không còn thẻ loại này. Hãy đổi mục "Loại thẻ".';
+  const none = !r.all.length ? 'Không có từ nào khớp. Hãy bỏ bớt một điều kiện lọc.' : 'Không còn từ nào thuộc nhóm này. Hãy đổi mục "Ưu tiên".';
   $('#sum').innerHTML = `<p class="big">${r.all.length}</p><p>từ khớp với lựa chọn</p>
     <ul class="counts"><li><b>${r.due.length}</b>đến hạn</li><li><b>${r.fresh.length}</b>từ mới</li><li><b>${r.hard.length}</b>hay sai</li></ul>
-    <div class="row"><button class="main" id="start"${n ? '' : ' disabled'}>${n ? `Học ${n} thẻ` : 'Chưa có thẻ'}</button>
+    <div class="row"><button class="main" id="start"${n ? '' : ' disabled'}>${!n ? 'Chưa có từ' : filter.mode === 'quiz' ? `Làm ${n} câu` : `Học ${n} thẻ`}</button>
     <button id="clear">Xóa bộ lọc</button></div>
     ${n ? '' : `<p class="small" style="margin-top:12px">${none}</p>`}`;
   $('#note').innerHTML = `<p class="soft small" style="margin:20px 0 0">${canSave ? 'Kết quả tự lưu trong trình duyệt này. Hãy luôn mở app bằng cùng một trình duyệt.' : 'Trình duyệt này không cho lưu kết quả. Hãy thử tắt chế độ ẩn danh.'}</p>
     ${offline ? `<p class="small" style="margin-top:8px">${esc(offline)}</p>` : ''}`;
   $('#start').onclick = () => begin(r.list.slice(0, n));
-  $('#clear').onclick = () => { filter = { ...C.NO_FILTER, size: filter.size }; saveFilter(); drawHome(); };
+  $('#clear').onclick = () => { filter = { ...C.NO_FILTER, size: filter.size, mode: filter.mode }; saveFilter(); drawHome(); };
 }
 
 /* ---------- Học thẻ ---------- */
-function begin(words) {
-  session = { queue: words.map(w => ({ id: w.id, occ: C.pickOcc(w, state, filter), retry: false })), total: words.length, done: 0, right: 0, missed: [], open: false, undo: [] };
+function begin(words, mode = filter.mode) {
+  session = { mode, picked: null, queue: words.map(w => ({ id: w.id, occ: C.pickOcc(w, state, filter), retry: false })), total: words.length, done: 0, right: 0, missed: [], open: false, undo: [] };
   go('#hoc'); scrollTo(0, 0);
 }
 const mark = x => C.splitTarget(x.Original_Sentence, x.Surface_Form).map((t, i) => i % 2 ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
@@ -150,6 +155,7 @@ const source = x => { const p = db.passById.get(x.Passage_ID); return `${esc(p.C
 function drawCard() {
   const s = session, c = s.queue[0];
   if (!c) return drawDone();
+  if (s.mode === 'quiz') return drawQuiz(c);
   const w = db.byId.get(c.id), others = w.occ.filter(x => x !== c.occ);
   const top = `<div class="top"><button id="quit">Dừng</button><div class="bar"><i style="width:${100 * s.done / s.total}%"></i></div><span>${s.done}/${s.total}</span><button id="undo"${s.undo.length ? '' : ' disabled'}>Hoàn tác</button></div>`;
   main.innerHTML = `<div class="study">${top}` + (s.open
@@ -173,7 +179,48 @@ function drawCard() {
   }
 }
 const clueBox = w => `<p class="clue" role="status"><b>Gợi ý</b>${esc(w.Hint_VI)}</p>`;
-function clue() { session.clue = true; $('#clue').outerHTML = clueBox(db.byId.get(session.queue[0].id)); $('#flip').focus({ preventScroll: true }); }
+function clue() { session.clue = true; $('#clue').outerHTML = clueBox(db.byId.get(session.queue[0].id)); ($('#flip') ?? $('[data-i]')).focus({ preventScroll: true }); }
+
+/* ---------- Điền từ ---------- */
+const LETTER = 'ABCD';
+function drawQuiz(c) {
+  const s = session, w = db.byId.get(c.id), picked = s.picked, over = picked != null;
+  c.opts ??= C.options(db, w, c.occ);
+  const good = over && c.opts[picked].ok;
+  const gap = over ? null : '<span class="gap" role="img" aria-label="chỗ trống"></span>';
+  const text = C.splitTarget(c.occ.Original_Sentence, c.occ.Surface_Form).map((t, i) => i % 2 ? gap ?? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+  main.innerHTML = `<div class="study"><div class="top"><button id="quit">Dừng</button><div class="bar"><i style="width:${100 * s.done / s.total}%"></i></div><span>${s.done}/${s.total}</span></div>
+    <article class="card quiz${over ? ' over' : ''}" style="--hue:${hue(w.Topic)}"><p class="src">${source(c.occ)}</p><p class="sentence">${text}</p>
+      <p class="hint soft">Điền ${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', làm lại câu vừa sai' : ''}</p>
+      ${over || !w.Hint_VI?.trim() ? '' : s.clue ? clueBox(w) : '<button class="clue-btn" id="clue">Gợi ý<kbd>G</kbd></button>'}
+      <div class="opts" role="group" aria-label="Đáp án">${c.opts.map((o, i) => {
+        const cls = !over ? '' : o.ok ? 'ok' : i === picked ? 'bad' : 'dim', x = db.byId.get(o.id);
+        return `<button data-i="${i}" class="${cls}"${over ? ' disabled' : ''}><b>${LETTER[i]}</b><span>${esc(o.text)}${over ? `<small>${o.ok ? 'Đáp án đúng: ' : i === picked ? 'Bạn chọn: ' : ''}${esc(x.Meaning_VI)}</small>` : ''}</span></button>`;
+      }).join('')}</div>
+      ${over ? `<div class="after"><p class="verdict ${good ? 'ok' : 'bad'}" role="status">${good ? 'Đúng rồi!' : 'Chưa đúng, câu này sẽ quay lại sau vài câu.'}</p>
+        <div class="row"><b class="lemma">${esc(w.Lemma)}</b><button id="say">Nghe</button></div><p><span class="ipa">${esc(w.IPA)}</span></p><p>${esc(w.Definition_EN)}</p>${tags(w)}</div>` : ''}</article>
+    ${over ? '<div class="answer"><button class="main one" id="more">Câu tiếp<kbd>phím cách</kbd></button></div>' : ''}</div>`;
+  $('#quit').onclick = () => { session = s.right || s.missed.length ? { ...s, queue: [] } : null; route(); };
+  if (over) { $('#more').onclick = nextQuiz; $('#say').onclick = () => say(w.Lemma); $('#more').focus({ preventScroll: true }); }
+  else {
+    main.querySelectorAll('[data-i]').forEach(b => b.onclick = () => choose(+b.dataset.i));
+    if ($('#clue')) $('#clue').onclick = clue;
+  }
+}
+// Ghi kết quả ngay lúc chọn, để thoát giữa chừng vẫn không mất
+function choose(i) {
+  const s = session, c = s.queue[0], ok = c.opts[i].ok;
+  C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, today()); save();
+  if (!c.retry) ok ? s.right++ : s.missed = [...s.missed, c.id];
+  if (ok) s.done++;
+  s.picked = i; drawCard();
+}
+function nextQuiz() {
+  const s = session, [c, ...rest] = s.queue;
+  s.queue = c.opts[s.picked].ok ? rest : [...rest.slice(0, 4), { id: c.id, occ: c.occ, retry: true }, ...rest.slice(4)];
+  s.picked = null; s.clue = false; drawCard(); scrollTo(0, 0);
+}
+
 function flip() { session.open = true; drawCard(); scrollTo(0, 0); }
 function answer(ok) {
   const s = session, [c, ...rest] = s.queue, day = today();
@@ -210,7 +257,15 @@ addEventListener('keydown', e => {
   if (!session?.queue.length || location.hash === '#thong-ke' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase();
   if ((k === ' ' || k === 'enter') && e.target.closest?.('button,a,summary')) return;
-  if (!session.open && (k === ' ' || k === 'enter')) flip();
+  if (session.mode === 'quiz') {
+    const i = '1234'.includes(k) ? +k - 1 : 'abcd'.indexOf(k), over = session.picked != null;
+    if (!over && k.length === 1 && i >= 0) choose(i);
+    else if (!over && k === 'g' && $('#clue')) clue();
+    else if (over && (k === ' ' || k === 'enter')) nextQuiz();
+    else if (over && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
+    else return;
+  }
+  else if (!session.open && (k === ' ' || k === 'enter')) flip();
   else if (session.open && (k === '1' || k === 'arrowleft')) answer(false);
   else if (session.open && (k === '2' || k === 'arrowright')) answer(true);
   else if (session.open && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
@@ -225,13 +280,13 @@ function drawDone() {
   const s = session, n = s.right + s.missed.length, missed = s.missed.map(id => db.byId.get(id));
   const win = n > 0 && s.right / n >= .7;
   const bits = win ? Array.from({ length: 28 }, (_, i) => `<i class="bit" style="left:${(i * 37) % 100}%;background:${HUES[i % HUES.length]};--d:${(i % 7) * .12}s;--x:${(i % 5 - 2) * 24}px"></i>`).join('') : '';
-  main.innerHTML = `<div class="study panel party">${bits}<h1>${win ? 'Giỏi quá! ' : ''}${n ? `Nhớ ${s.right} trên ${n} từ` : 'Xong lượt này'}</h1>
-    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ nhớ rồi sẽ quay lại sau vài ngày.</p>
+  main.innerHTML = `<div class="study panel party">${bits}<h1>${win ? 'Giỏi quá! ' : ''}${n ? `${s.mode === 'quiz' ? 'Đúng' : 'Nhớ'} ${s.right} trên ${n} ${s.mode === 'quiz' ? 'câu' : 'từ'}` : 'Xong lượt này'}</h1>
+    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.</p>
     ${missed.length ? `<h2>Từ cần xem lại</h2><ul class="words">${missed.map(w => wordRow(w, esc(w.Meaning_VI))).join('')}</ul>` : ''}
     <div class="row"><button class="main" id="next">Chọn lượt mới</button>${missed.length ? '<button id="redo">Ôn lại từ sai</button>' : ''}${s.undo.length ? '<button id="undo">Hoàn tác</button>' : ''}<button id="see">Xem thống kê</button></div></div>`;
   $('#next').onclick = () => { session = null; go('#hoc'); };
   $('#see').onclick = () => { session = null; go('#thong-ke'); };
-  if (missed.length) $('#redo').onclick = () => begin(missed);
+  if (missed.length) $('#redo').onclick = () => begin(missed, s.mode);
   if (s.undo.length) $('#undo').onclick = undo;
 }
 
@@ -261,7 +316,7 @@ function drawGroups() {
   $('#groups').innerHTML = groupRows();
   $('#groups').onclick = e => {
     const k = e.target.closest('button')?.dataset.k; if (!k) return;
-    filter = { ...C.NO_FILTER, size: filter.size, ...{ Topic: { topic: k }, CEFR_Level: { level: k }, Question_Role: { role: k }, passage: { cam: k.split('_')[0], pass: k } }[statBy] };
+    filter = { ...C.NO_FILTER, size: filter.size, mode: filter.mode, ...{ Topic: { topic: k }, CEFR_Level: { level: k }, Question_Role: { role: k }, passage: { cam: k.split('_')[0], pass: k } }[statBy] };
     saveFilter(); session = null; go('#hoc');
   };
 }

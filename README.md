@@ -2,7 +2,7 @@
 
 App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp từ Google Sheet mỗi lần mở trang, kết quả học lưu trong trình duyệt của người dùng.
 
-- `core.js`: đọc Sheet, lọc, lịch ôn, thống kê. Đổi Sheet ở `SHEET_ID`.
+- `core.js`: đọc Sheet, lọc, lịch ôn, thống kê, chọn đáp án nhiễu cho bài Điền từ. Đổi Sheet ở `SHEET_ID`.
 - `app.js`, `style.css`, `index.html`: giao diện.
 
 Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liên kết: Người xem". Không đổi tên sheet, tên cột hoặc `vocab_id` đã có, vì kết quả của người học gắn với `vocab_id`.
@@ -10,3 +10,5 @@ Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liê
 Cột `Hint_VI` trong `1_Vocab_Master` là câu gợi ý ở mặt trước thẻ. Ô trống thì thẻ không có nút Gợi ý.
 
 Chạy thử trên máy: `python3 -m http.server 4173`
+
+Khi sửa mã, tăng số `?v=` trong `index.html` và đầu `app.js` để trình duyệt tải bản mới.

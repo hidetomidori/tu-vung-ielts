@@ -169,3 +169,57 @@ export function forecast(db, s, today) {
   return days;
 }
 export const hardWords = (db, s) => db.words.filter(w => s.w[w.id]?.[3]).sort((a, b) => s.w[b.id][3] - s.w[a.id][3] || s.w[a.id][2] - s.w[b.id][2]);
+
+/* ---------- Điền từ: chọn 3 đáp án nhiễu ----------
+   Cùng từ loại, cùng dạng (số nhiều, -ed, -ing...), nghĩa không trùng với đáp án đúng. */
+const NOISE = new Set(['có thể', 'không thể', 'một cách', 'khả năng', 'thuộc về', 'sự', 'của', 'và', 'người', 'tính', 'cho', 'không', 'hoặc', 'được', 'bị']);
+const STOP = new Set('the and that with from for are not you something someone somebody very more than which who when have has been being used using person people thing things into about other their them this these those way ways usually especially particular state quality act action process'.split(' '));
+function senses(w) {
+  if (w.sense) return w.sense;
+  const vi = new Set();
+  for (const part of w.Meaning_VI.toLowerCase().split(/[,;/()]/)) {
+    const t = part.trim().replace(/^(sự|một cách|tính|việc|bị|được)\s+/, '').split(/\s+/).filter(Boolean);
+    if (t.length === 1 && !NOISE.has(t[0])) vi.add(t[0]);
+    for (let i = 1; i < t.length; i++) if (!NOISE.has(t[i - 1] + ' ' + t[i])) vi.add(t[i - 1] + ' ' + t[i]);
+  }
+  const en = new Set((w.Definition_EN.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(x => !STOP.has(x)));
+  return w.sense = { vi, en };
+}
+export function similar(a, b) {
+  const x = senses(a), y = senses(b), la = a.Lemma.toLowerCase(), lb = b.Lemma.toLowerCase();
+  if (la.slice(0, 5) === lb.slice(0, 5) || la.includes(lb) || lb.includes(la)) return true;
+  if (x.en.has(lb) || y.en.has(la)) return true;
+  for (const v of x.vi) if (y.vi.has(v)) return true;
+  let n = 0; for (const e of x.en) if (y.en.has(e)) n++;
+  return n >= 2;
+}
+const LINK = /\s(to|for|of|with|on|in|into|up|out|from|off|by|at|across|through)$/;
+export function formOf(w, surface) {
+  const s = surface.toLowerCase(), l = w.Lemma.toLowerCase();
+  if (w.POS === 'phrase') return LINK.test(s) ? 'link' : 'free';
+  if (w.POS === 'n') return /[^s]s$/.test(s) && (s !== l || /(ings|irts)$/.test(s)) ? 's' : 'base';
+  if (w.POS !== 'v' || s === l) return 'base';
+  return /ing$/.test(s) ? 'ing' : /s$/.test(s) ? 's' : 'ed';
+}
+export function options(db, w, occ, rnd = Math.random) {
+  const form = formOf(w, occ.Surface_Form), parts = splitTarget(occ.Original_Sentence, occ.Surface_Form);
+  const rest = parts.filter((_, i) => i % 2 === 0).join(' ').toLowerCase();
+  const art = /\b(an?)\s+$/i.exec(parts[0])?.[1].toLowerCase(), vowel = t => /^[aeiou]/i.test(t);
+  const used = new Set([occ.Surface_Form.toLowerCase()]), pool = [];
+  for (const o of db.words) {
+    if (o === w || o.POS !== w.POS) continue;
+    const text = o.occ.map(x => x.Surface_Form).find(t => formOf(o, t) === form);
+    if (!text || used.has(text.toLowerCase()) || rest.includes(text.toLowerCase()) || similar(w, o)) continue;
+    if (art && vowel(text) !== vowel(occ.Surface_Form)) continue;
+    used.add(text.toLowerCase());
+    // Ưu tiên cùng trình độ, khác chủ đề để ít khi có hai từ cùng điền được
+    pool.push({ o, text, rank: (o.CEFR_Level === w.CEFR_Level ? 0 : 1) + (o.Topic !== w.Topic ? 0 : 1) + rnd() });
+  }
+  pool.sort((a, b) => a.rank - b.rank);
+  const pickd = [];
+  for (const p of pool) { if (pickd.length === 3) break; if (!pickd.some(q => similar(q.o, p.o))) pickd.push(p); }
+  const big = /^[A-Z]/.test(occ.Surface_Form), show = t => big ? t[0].toUpperCase() + t.slice(1) : /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+  const list = [{ id: w.id, text: occ.Surface_Form, ok: true }, ...pickd.map(p => ({ id: p.o.id, text: show(p.text), ok: false }))];
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  return list;
+}
