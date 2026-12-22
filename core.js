@@ -223,3 +223,17 @@ export function options(db, w, occ, rnd = Math.random) {
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   return list;
 }
+
+/* ---------- Từ của ngày ----------
+   Tính theo giờ Việt Nam để cả lớp thấy cùng một từ. DOI_LUC = 0 là đổi lúc 12 giờ đêm, 12 là 12 giờ trưa. */
+export const DOI_LUC = 0;
+const DAY = 864e5, SHIFT = (7 - DOI_LUC) * 36e5;
+export const wordDay = (now = Date.now()) => Math.floor((now + SHIFT) / DAY);
+export const nextWordAt = (now = Date.now()) => (wordDay(now) + 1) * DAY - SHIFT;
+const hash = t => { let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = Math.imul(h ^ h >>> 15, 2246822507); return (h ^ h >>> 13) >>> 0; };
+export function wordOfDay(db, day = wordDay()) {
+  // Chỉ lấy từ đơn, quan trọng; đi hết danh sách mới lặp lại
+  const top = db.words.filter(w => w.POS !== 'phrase' && ['Direct Answer', 'Paraphrase Key'].includes(w.Question_Role)), list = top.length ? top : db.words;
+  const order = list.map(w => [hash(w.id), w]).sort((a, b) => a[0] - b[0] || a[1].id.localeCompare(b[1].id));
+  return order[day % order.length][1];
+}

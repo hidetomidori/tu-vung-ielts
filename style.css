@@ -171,3 +171,12 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 .after p{margin-bottom:6px}.after .lemma{font-size:28px}
 .quiz.over{animation:none}
 @media(max-width:600px){.opts{gap:8px}.opts button{gap:9px;padding:9px 10px;font-size:16px}.opts b{width:28px;height:28px}.quiz .sentence{font-size:19px}}
+
+/* Từ của ngày */
+.home{grid-template-rows:auto 1fr}.home>:first-child{grid-row:1/3}
+#wotd{border-top:12px solid var(--sun)}
+#wotd p{margin-bottom:6px}#wotd .when{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:14px;color:var(--soft)}
+.when b{font:700 20px/1.2 var(--fun);color:var(--deep)}
+#wotd .lemma{font-size:32px}#wotd .vi{margin:8px 0 10px;font-size:19px}
+#wotd .sentence{font-size:17px}#wotd .src{font-size:13px}#wotd .clue{margin:12px 0 0;font-size:15px}
+@media(max-width:760px){#wotd{margin-top:16px}}

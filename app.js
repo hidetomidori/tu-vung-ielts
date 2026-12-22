@@ -1,5 +1,5 @@
-import * as C from './core.js?v=3';
-import { dressSelect } from './select.js?v=3';
+import * as C from './core.js?v=4';
+import { dressSelect } from './select.js?v=4';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -118,7 +118,8 @@ function drawHome() {
       <div class="field"><span id="l-status">Ưu tiên</span><select id="status">${opts(Object.entries(STATUS), filter.status)}</select></div>
       <div class="field"><span id="l-size">Số từ mỗi lượt</span><select id="size">${opts([['10', '10 từ'], ['20', '20 từ'], ['40', '40 từ'], ['0', 'Không giới hạn']], filter.size)}</select></div>
     </div><div id="note"></div></section>
-    <section class="panel" id="sum" aria-live="polite"></section></div>`;
+    <section class="panel" id="sum" aria-live="polite"></section><section class="panel" id="wotd" aria-labelledby="l-wotd"></section></div>`;
+  drawWord();
   main.querySelectorAll('select').forEach(el => el.onchange = () => {
     filter[el.id] = el.value;
     if (el.id === 'cam') { filter.pass = ''; $('#pass').innerHTML = passOptions(); $('#pass').disabled = !filter.cam; $('#pass').sync(); }
@@ -128,6 +129,22 @@ function drawHome() {
   main.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { filter.mode = b.dataset.mode; saveFilter(); drawSum(); });
   drawSum();
 }
+let wordTimer;
+function drawWord() {
+  clearTimeout(wordTimer);
+  if (!$('#wotd')) return;
+  const w = C.wordOfDay(db), x = w.occ.reduce((a, b) => b.Original_Sentence.length < a.Original_Sentence.length ? b : a);
+  const [y, m, d] = new Date((C.wordDay() + .5) * 864e5).toISOString().slice(0, 10).split('-');
+  $('#wotd').innerHTML = `<p class="when"><b id="l-wotd">Từ của ngày</b><span>${d}/${m}/${y}</span></p>
+    <div class="row"><h2 class="lemma">${esc(w.Lemma)}</h2><button id="say">Nghe</button></div>
+    <p><span class="ipa">${esc(w.IPA)}</span> <span class="soft">${esc(POS[w.POS] ?? w.POS)}</span></p>
+    <p class="vi">${esc(w.Meaning_VI)}</p><p class="sentence">${mark(x)}</p><p class="src">${source(x)}</p>
+    ${w.Hint_VI?.trim() ? `<p class="clue"><b>Mẹo nhớ</b>${esc(w.Hint_VI)}</p>` : ''}`;
+  $('#say').onclick = () => say(w.Lemma);
+  wordTimer = setTimeout(drawWord, C.nextWordAt() - Date.now() + 500);
+}
+// Máy ngủ qua đêm thì hẹn giờ có thể trễ: mở lại app là kiểm tra ngay
+document.addEventListener('visibilitychange', () => { if (!document.hidden && db) drawWord(); });
 function drawSum() {
   main.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === filter.mode));
   $('#about').textContent = MODE[filter.mode][1];
