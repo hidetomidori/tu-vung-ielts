@@ -1,0 +1,10 @@
+# Từ vựng IELTS Cambridge 13–21
+
+App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp từ Google Sheet mỗi lần mở trang, kết quả học lưu trong trình duyệt của người dùng.
+
+- `core.js`: đọc Sheet, lọc, lịch ôn, thống kê. Đổi Sheet ở `SHEET_ID`.
+- `app.js`, `style.css`, `index.html`: giao diện.
+
+Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liên kết: Người xem". Không đổi tên sheet, tên cột hoặc `vocab_id` đã có, vì kết quả của người học gắn với `vocab_id`.
+
+Chạy thử trên máy: `python3 -m http.server 4173`

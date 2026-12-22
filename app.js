@@ -1,0 +1,315 @@
+import * as C from './core.js';
+import { dressSelect } from './select.js';
+
+const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
+const main = document.getElementById('main');
+const $ = q => main.querySelector(q);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const today = () => C.dayKey();
+const POS = { n: 'danh từ', v: 'động từ', adj: 'tính từ', adv: 'trạng từ', phrase: 'cụm từ' };
+const ROLE = { 'Direct Answer': 'Nằm trong đáp án', 'Paraphrase Key': 'Mấu chốt paraphrase', 'In Question / Option': 'Có trong câu hỏi, lựa chọn', 'Academic Context': 'Từ học thuật trong bài' };
+const LEVEL = { B2: 'B2 (band 5.5–6.0)', C1: 'C1 (band 6.5–7.5)', C2: 'C2 (band 8.0+)' };
+// Độ quan trọng (số sao) theo vai trò, độ khó (số vạch) theo CEFR
+const RANK = { 'Direct Answer': [4, 'Rất quan trọng', 'Từng nằm trong đáp án'], 'Paraphrase Key': [3, 'Quan trọng', 'Mấu chốt để nhận ra paraphrase'], 'In Question / Option': [2, 'Nên biết', 'Từng có trong câu hỏi, lựa chọn'], 'Academic Context': [1, 'Mở rộng', 'Từ học thuật trong bài đọc'] };
+const HARD = { B2: [1, 'Độ khó vừa'], C1: [2, 'Khó'], C2: [3, 'Rất khó'] };
+const stars = n => '★'.repeat(n) + '☆'.repeat(4 - n);
+const roles = () => uniq('Question_Role').sort((a, b) => (RANK[b]?.[0] ?? 0) - (RANK[a]?.[0] ?? 0));
+function tags(w) {
+  const [n, name, why] = RANK[w.Question_Role] ?? [0, 'Vai trò', w.Question_Role], [h, hard] = HARD[w.CEFR_Level] ?? [0, 'Trình độ'];
+  const tag = (cls, icon, a, b) => `<li class="${cls}"><span class="icon" aria-hidden="true">${icon}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`;
+  return `<ul class="tags">${tag('i' + n, n ? stars(n) : '', name, why)}${tag('h' + h, [1, 2, 3].map(i => `<i${i <= h ? ' class="on"' : ''}></i>`).join(''), hard, LEVEL[w.CEFR_Level] ?? w.CEFR_Level)}${tag('t', '<i></i>', 'Chủ đề', w.Topic)}</ul>`;
+}
+const STATUS = { smart: 'Đến hạn ôn, rồi tới từ mới', new: 'Chỉ từ mới', due: 'Chỉ từ đến hạn ôn', hard: 'Từ hay sai', all: 'Tất cả' };
+
+const HUES = ['#ff8fb8', '#ff9f45', '#35cfa0', '#4bb8ff', '#a98bff', '#ff7a6b'];
+const hue = t => HUES[uniq('Topic').indexOf(t) % HUES.length] ?? HUES[0]; // màu trang trí của thẻ theo chủ đề
+let db, state = C.emptyState(), filter = { ...C.NO_FILTER, size: '20' }, session = null, offline = '', statBy = 'Topic', statCam = '', canSave = true;
+
+/* ---------- Lưu trong máy ---------- */
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      try { state = C.cleanState(JSON.parse(raw)); }
+      catch { localStorage.setItem(KEY + '-loi', raw); } // giữ lại bản hỏng, không ghi đè
+    }
+    const f = JSON.parse(localStorage.getItem(FKEY) || '{}');
+    for (const k in filter) if (typeof f[k] === 'string') filter[k] = f[k];
+  } catch { canSave = false; }
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); canSave = true; } catch { canSave = false; } }
+const saveFilter = () => { try { localStorage.setItem(FKEY, JSON.stringify(filter)); } catch {} };
+addEventListener('storage', e => { // app đang mở ở tab khác
+  if (e.key !== KEY) return;
+  try { state = e.newValue ? C.cleanState(JSON.parse(e.newValue)) : C.emptyState(); if (db && !session) route(); } catch {}
+});
+
+let toastTimer;
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', 2600); }
+
+/* ---------- Đọc Google Sheet ---------- */
+async function getTab(tab) {
+  const url = `https://docs.google.com/spreadsheets/d/${C.SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(C.TABS[tab][0])}`;
+  const store = 'caches' in window ? await caches.open(CACHE).catch(() => null) : null;
+  try {
+    const res = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text(), rows = C.toObjects(text, tab);
+    if (!rows.length) throw new Error('Sheet trống');
+    store?.put(url, new Response(text)).catch(() => {});
+    return rows;
+  } catch (e) {
+    const old = await store?.match(url);
+    if (!old) throw e;
+    offline = 'Chưa tải được bản mới từ Google Sheet, app đang dùng dữ liệu đã lưu lần trước.';
+    return C.toObjects(await old.text(), tab);
+  }
+}
+async function start() {
+  main.innerHTML = '<p class="wait">Đang tải từ vựng…</p>'; offline = '';
+  try {
+    const [words, occ, passages] = await Promise.all(['words', 'occ', 'passages'].map(getTab));
+    db = C.buildDB({ words, occ, passages });
+    route();
+  } catch (e) {
+    main.innerHTML = `<div class="panel study"><h1>Chưa tải được từ vựng</h1><p>Hãy kiểm tra mạng rồi thử lại. Nếu vẫn lỗi, có thể Google Sheet đã bị khóa chia sẻ hoặc đổi tên cột.</p><p class="soft small">${esc(e.message)}</p><button class="main" id="again">Thử lại</button></div>`;
+    $('#again').onclick = start;
+  }
+}
+
+/* ---------- Điều hướng ---------- */
+function route() {
+  if (!db) return;
+  const stats = location.hash === '#thong-ke';
+  document.querySelectorAll('nav a').forEach(a => a.hash === (stats ? '#thong-ke' : '#hoc') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  stats ? drawStats() : session ? drawCard() : drawHome();
+}
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+const go = hash => location.hash === hash ? route() : location.hash = hash;
+
+/* ---------- Chọn bộ từ ---------- */
+const uniq = k => [...new Set(db.words.map(w => w[k]))].sort();
+const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const cams = () => [...new Map(db.passages.map(p => [p.Passage_ID.split('_')[0], p.Cam_Book]))];
+
+function passOptions() {
+  if (!filter.cam) return '<option value="">Chọn cuốn Cam trước</option>';
+  const tests = new Map();
+  for (const p of db.passages) if (p.Passage_ID.startsWith(filter.cam + '_')) {
+    const t = p.Passage_ID.split('_').slice(0, 2).join('_');
+    tests.set(t, [...(tests.get(t) ?? []), p]);
+  }
+  return opts([['', 'Tất cả bài']], filter.pass) + [...tests].map(([t, ps]) => `<optgroup label="${esc(ps[0].Test_Num)}">${opts([[t, `${ps[0].Test_Num}: cả ${ps.length} bài`], ...ps.map(p => [p.Passage_ID, `${p.Passage_Num}: ${p.Passage_Title}`])], filter.pass)}</optgroup>`).join('');
+}
+function drawHome() {
+  const valid = (k, list) => { if (filter[k] && !list.includes(filter[k])) filter[k] = C.NO_FILTER[k] ?? ''; };
+  valid('topic', uniq('Topic')); valid('level', uniq('CEFR_Level')); valid('role', uniq('Question_Role')); valid('cam', cams().map(c => c[0])); valid('status', Object.keys(STATUS));
+  if (!filter.cam || !db.passages.some(p => (p.Passage_ID + '_').startsWith(filter.pass + '_') && p.Passage_ID.startsWith(filter.cam + '_'))) filter.pass = '';
+  main.innerHTML = `<div class="home"><section class="panel"><h1>Hôm nay học gì?</h1>
+    <p class="soft">Đọc câu gốc, đoán nghĩa từ được tô vàng, rồi lật thẻ để kiểm tra.</p>
+    <div class="fields">
+      <div class="field pass"><span id="l-topic">Chủ đề</span><select id="topic">${opts([['', 'Tất cả chủ đề'], ...uniq('Topic').map(t => [t, t])], filter.topic)}</select></div>
+      <div class="field"><span id="l-level">Trình độ</span><select id="level">${opts([['', 'Mọi trình độ'], ...uniq('CEFR_Level').map(t => [t, LEVEL[t] ?? t])], filter.level)}</select></div>
+      <div class="field"><span id="l-cam">Cuốn Cambridge</span><select id="cam">${opts([['', 'Tất cả'], ...cams()], filter.cam)}</select></div>
+      <div class="field pass"><span id="l-pass">Bài đọc</span><select id="pass"${filter.cam ? '' : ' disabled'}>${passOptions()}</select></div>
+      <div class="field wide"><span id="l-role">Độ quan trọng</span><select id="role">${opts([['', 'Tất cả'], ...roles().map(t => [t, `${RANK[t] ? stars(RANK[t][0]) + ' ' : ''}${ROLE[t] ?? t}`])], filter.role)}</select></div>
+      <div class="field"><span id="l-status">Loại thẻ</span><select id="status">${opts(Object.entries(STATUS), filter.status)}</select></div>
+      <div class="field"><span id="l-size">Số thẻ mỗi lượt</span><select id="size">${opts([['10', '10 thẻ'], ['20', '20 thẻ'], ['40', '40 thẻ'], ['0', 'Không giới hạn']], filter.size)}</select></div>
+    </div><div id="note"></div></section>
+    <section class="panel" id="sum" aria-live="polite"></section></div>`;
+  main.querySelectorAll('select').forEach(el => el.onchange = () => {
+    filter[el.id] = el.value;
+    if (el.id === 'cam') { filter.pass = ''; $('#pass').innerHTML = passOptions(); $('#pass').disabled = !filter.cam; $('#pass').sync(); }
+    saveFilter(); drawSum();
+  });
+  main.querySelectorAll('select').forEach(el => dressSelect(el, 'l-' + el.id));
+  drawSum();
+}
+function drawSum() {
+  const r = C.pick(db, state, filter, today()), n = filter.size === '0' ? r.list.length : Math.min(+filter.size, r.list.length);
+  const none = !r.all.length ? 'Không có từ nào khớp. Hãy bỏ bớt một điều kiện lọc.' : 'Không còn thẻ loại này. Hãy đổi mục "Loại thẻ".';
+  $('#sum').innerHTML = `<p class="big">${r.all.length}</p><p>từ khớp với lựa chọn</p>
+    <ul class="counts"><li><b>${r.due.length}</b>đến hạn</li><li><b>${r.fresh.length}</b>từ mới</li><li><b>${r.hard.length}</b>hay sai</li></ul>
+    <div class="row"><button class="main" id="start"${n ? '' : ' disabled'}>${n ? `Học ${n} thẻ` : 'Chưa có thẻ'}</button>
+    <button id="clear">Xóa bộ lọc</button></div>
+    ${n ? '' : `<p class="small" style="margin-top:12px">${none}</p>`}`;
+  $('#note').innerHTML = `<p class="soft small" style="margin:20px 0 0">${canSave ? 'Kết quả tự lưu trong trình duyệt này. Hãy luôn mở app bằng cùng một trình duyệt.' : 'Trình duyệt này không cho lưu kết quả. Hãy thử tắt chế độ ẩn danh.'}</p>
+    ${offline ? `<p class="small" style="margin-top:8px">${esc(offline)}</p>` : ''}`;
+  $('#start').onclick = () => begin(r.list.slice(0, n));
+  $('#clear').onclick = () => { filter = { ...C.NO_FILTER, size: filter.size }; saveFilter(); drawHome(); };
+}
+
+/* ---------- Học thẻ ---------- */
+function begin(words) {
+  session = { queue: words.map(w => ({ id: w.id, occ: C.pickOcc(w, state, filter), retry: false })), total: words.length, done: 0, right: 0, missed: [], open: false, undo: [] };
+  go('#hoc'); scrollTo(0, 0);
+}
+const mark = x => C.splitTarget(x.Original_Sentence, x.Surface_Form).map((t, i) => i % 2 ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+const source = x => { const p = db.passById.get(x.Passage_ID); return `${esc(p.Cam_Book)}, ${esc(p.Test_Num)}, ${esc(p.Passage_Num)}: ${esc(p.Passage_Title)}`; };
+
+function drawCard() {
+  const s = session, c = s.queue[0];
+  if (!c) return drawDone();
+  const w = db.byId.get(c.id), others = w.occ.filter(x => x !== c.occ);
+  const top = `<div class="top"><button id="quit">Dừng</button><div class="bar"><i style="width:${100 * s.done / s.total}%"></i></div><span>${s.done}/${s.total}</span><button id="undo"${s.undo.length ? '' : ' disabled'}>Hoàn tác</button></div>`;
+  main.innerHTML = `<div class="study">${top}` + (s.open
+    ? `<article class="card back" style="--hue:${hue(w.Topic)}"><div class="row"><h1 class="lemma">${esc(w.Lemma)}</h1><button id="say">Nghe</button></div>
+        <p style="margin:6px 0 0"><span class="ipa">${esc(w.IPA)}</span> <span class="soft">${esc(POS[w.POS] ?? w.POS)}</span></p>
+        <p class="vi">${esc(w.Meaning_VI)}</p><p style="margin:0">${esc(w.Definition_EN)}</p>
+        <p class="sentence">${mark(c.occ)}</p><p class="src" style="margin:8px 0 0">${source(c.occ)}</p>
+        ${tags(w)}
+        ${others.length ? `<details><summary>Gặp ở ${others.length} bài khác</summary>${others.map(x => `<p>${mark(x)}<br><span class="soft small">${source(x)}</span></p>`).join('')}</details>` : ''}</article>
+      <div class="answer"><button class="no" id="no">Chưa nhớ<kbd>1</kbd></button><button class="yes" id="yes">Nhớ<kbd>2</kbd></button></div>`
+    : `<article class="card front" style="--hue:${hue(w.Topic)}"><p class="src">${source(c.occ)}</p><p class="sentence">${mark(c.occ)}</p>
+        <p class="hint soft">${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', ôn lại từ vừa quên' : ''}</p></article>
+      <div class="answer"><button class="main one" id="flip">Lật thẻ<kbd>phím cách</kbd></button></div>`) + '</div>';
+  $('#quit').onclick = () => { session = s.done || s.missed.length ? { ...s, queue: [] } : null; route(); };
+  $('#undo').onclick = undo;
+  if (s.open) { $('#say').onclick = () => say(w.Lemma); $('#no').onclick = () => answer(false); $('#yes').onclick = () => answer(true); swipe($('.card')); }
+  else { $('#flip').onclick = flip; $('.card').onclick = flip; }
+}
+function flip() { session.open = true; drawCard(); scrollTo(0, 0); }
+function answer(ok) {
+  const s = session, [c, ...rest] = s.queue, day = today();
+  s.undo.push({ state: structuredClone(state), queue: s.queue, done: s.done, right: s.right, missed: s.missed });
+  if (s.undo.length > 10) s.undo.shift();
+  C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, day); save();
+  if (!c.retry) ok ? s.right++ : s.missed = [...s.missed, c.id];
+  if (ok) { s.queue = rest; s.done++; }
+  else s.queue = [...rest.slice(0, 4), { ...c, retry: true }, ...rest.slice(4)];
+  s.open = false; drawCard(); scrollTo(0, 0);
+}
+function undo() {
+  const u = session?.undo.pop(); if (!u) return;
+  ({ state } = u); save();
+  Object.assign(session, { queue: u.queue, done: u.done, right: u.right, missed: u.missed, open: true });
+  drawCard();
+}
+function say(text) {
+  if (!('speechSynthesis' in window)) return toast('Trình duyệt này không hỗ trợ phát âm');
+  const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices();
+  u.lang = 'en-GB'; u.rate = .9; u.voice = v.find(x => x.lang.replace('_', '-') === 'en-GB') ?? v.find(x => x.lang.startsWith('en')) ?? null;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function swipe(el) {
+  let x, y;
+  el.addEventListener('touchstart', e => { x = e.touches.length === 1 ? e.touches[0].clientX : null; y = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (x == null) return;
+    const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y; x = null;
+    if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) answer(dx > 0);
+  });
+}
+addEventListener('keydown', e => {
+  if (!session?.queue.length || location.hash === '#thong-ke' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if ((k === ' ' || k === 'enter') && e.target.closest?.('button,a,summary')) return;
+  if (!session.open && (k === ' ' || k === 'enter')) flip();
+  else if (session.open && (k === '1' || k === 'arrowleft')) answer(false);
+  else if (session.open && (k === '2' || k === 'arrowright')) answer(true);
+  else if (session.open && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
+  else if (k === 'u') undo();
+  else return;
+  e.preventDefault();
+});
+const wordRow = (w, right) => `<li><span><b>${esc(w.Lemma)}</b> <span class="soft small">${esc(POS[w.POS] ?? w.POS)}</span></span><span>${right}</span></li>`;
+
+function drawDone() {
+  const s = session, n = s.right + s.missed.length, missed = s.missed.map(id => db.byId.get(id));
+  const win = n > 0 && s.right / n >= .7;
+  const bits = win ? Array.from({ length: 28 }, (_, i) => `<i class="bit" style="left:${(i * 37) % 100}%;background:${HUES[i % HUES.length]};--d:${(i % 7) * .12}s;--x:${(i % 5 - 2) * 24}px"></i>`).join('') : '';
+  main.innerHTML = `<div class="study panel party">${bits}<h1>${win ? 'Giỏi quá! ' : ''}${n ? `Nhớ ${s.right} trên ${n} từ` : 'Xong lượt này'}</h1>
+    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ nhớ rồi sẽ quay lại sau vài ngày.</p>
+    ${missed.length ? `<h2>Từ cần xem lại</h2><ul class="words">${missed.map(w => wordRow(w, esc(w.Meaning_VI))).join('')}</ul>` : ''}
+    <div class="row"><button class="main" id="next">Chọn lượt mới</button>${missed.length ? '<button id="redo">Ôn lại từ sai</button>' : ''}${s.undo.length ? '<button id="undo">Hoàn tác</button>' : ''}<button id="see">Xem thống kê</button></div></div>`;
+  $('#next').onclick = () => { session = null; go('#hoc'); };
+  $('#see').onclick = () => { session = null; go('#thong-ke'); };
+  if (missed.length) $('#redo').onclick = () => begin(missed);
+  if (s.undo.length) $('#undo').onclick = undo;
+}
+
+/* ---------- Thống kê ---------- */
+const pct = r => { const x = C.rate(r); return x == null ? '' : Math.round(100 * x) + '%'; };
+const TAB = { Topic: 'Chủ đề', CEFR_Level: 'Trình độ', passage: 'Bài đọc', Question_Role: 'Độ quan trọng' };
+const labelOf = r => ({ CEFR_Level: LEVEL, Question_Role: ROLE })[statBy]?.[r.key] ?? r.label;
+const dm = k => k.slice(8) + '/' + k.slice(5, 7);
+
+function groupRows() {
+  let rows = C.groupStats(db, state, statBy);
+  if (statBy === 'passage') rows = rows.filter(r => !statCam || r.key.startsWith(statCam + '_'));
+  if (statBy === 'Question_Role') rows.sort((a, b) => (RANK[b.key]?.[0] ?? 0) - (RANK[a.key]?.[0] ?? 0));
+  else if (statBy === 'CEFR_Level') rows.sort((a, b) => a.key.localeCompare(b.key));
+  else rows.sort((a, b) => (C.rate(a) ?? 2) - (C.rate(b) ?? 2)); // yếu nhất lên đầu, chưa học xuống cuối
+  return rows.map((r, i) => {
+    const p = statBy === 'passage' && db.passById.get(r.key);
+    return `<div class="g"><div class="name">${statBy === 'Question_Role' && RANK[r.key] ? `<span class="stars" aria-hidden="true">${stars(RANK[r.key][0])}</span> ` : ''}${esc(labelOf(r))}${p ? `<small>${esc(p.Cam_Book)}, ${esc(p.Test_Num)}, ${esc(p.Passage_Num)}</small>` : ''}</div>
+      <div class="split" title="Đúng ${r.right}, sai ${r.wrong}">${r.right ? `<i class="r" style="flex:${r.right}"></i>` : ''}${r.wrong ? `<i class="x" style="flex:${r.wrong}"></i>` : ''}</div>
+      <div class="num">${pct(r) ? `<b>${pct(r)}</b> đúng (${r.right}/${r.right + r.wrong})` : 'Chưa có lượt nào'}<br><span class="soft">Thuộc ${r.known}/${r.total} từ</span></div>
+      <button data-k="${esc(r.key)}" aria-label="Học ${esc(labelOf(r))}">Học</button></div>`;
+  }).join('');
+}
+function drawGroups() {
+  $('#cams').closest('.pick').hidden = statBy !== 'passage';
+  main.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === statBy));
+  $('#groups').innerHTML = groupRows();
+  $('#groups').onclick = e => {
+    const k = e.target.closest('button')?.dataset.k; if (!k) return;
+    filter = { ...C.NO_FILTER, size: filter.size, ...{ Topic: { topic: k }, CEFR_Level: { level: k }, Question_Role: { role: k }, passage: { cam: k.split('_')[0], pass: k } }[statBy] };
+    saveFilter(); session = null; go('#hoc');
+  };
+}
+function totals() {
+  const all = Object.values(state.d).reduce((a, d) => ({ right: a.right + d[0], wrong: a.wrong + d[1] }), { right: 0, wrong: 0 });
+  const seen = db.words.filter(w => state.w[w.id]), known = seen.filter(w => state.w[w.id][0] >= C.KNOWN);
+  return { all, seen: seen.length, known: known.length, streak: C.streak(state, today()) };
+}
+function drawStats() {
+  const t = totals(), day = today(), hard = C.hardWords(db, state).slice(0, 12), next = C.forecast(db, state, day);
+  const past = Array.from({ length: 14 }, (_, i) => C.addDays(day, i - 13)).map(k => ({ k, a: state.d[k] ?? [0, 0] }));
+  const maxN = Math.max(1, ...next.map(d => d.n)), maxP = Math.max(1, ...past.map(d => d.a[0] + d.a[1])), H = 100;
+  main.innerHTML = `<div class="stats">
+    <section class="panel full hero"><h1>${t.seen ? t.known ? `Bạn đã thuộc ${t.known} từ` : `Bạn đã học ${t.seen} từ` : 'Chưa có kết quả nào'}</h1>
+      <p class="soft">${t.seen ? 'Một từ được tính là thuộc khi bạn nhớ đúng 3 lần liên tiếp, mỗi lần cách nhau vài ngày.' : 'Học lượt đầu tiên, thống kê sẽ hiện ở đây.'}</p>
+      <div class="tiles"><div><b>${pct(t.all) || '0%'}</b><span>trả lời đúng</span></div><div><b>${t.all.right + t.all.wrong}</b><span>lượt trả lời</span></div><div><b>${t.seen}</b><span>từ đã học, trên ${db.words.length}</span></div><div><b>${t.streak}</b><span>ngày học liên tiếp</span></div><div><b>${next[0].n}</b><span>từ cần ôn hôm nay</span></div></div></section>
+    <section class="panel full"><h2>Tỷ lệ đúng, sai</h2>
+      <div class="tabs">${Object.entries(TAB).map(([k, v]) => `<button data-tab="${k}">${v}</button>`).join('')}<select id="cams" aria-label="Lọc theo cuốn">${opts([['', 'Tất cả cuốn'], ...cams()], statCam)}</select></div>
+      <p class="legend"><span><i class="r"></i>Đúng</span><span><i class="x"></i>Sai</span></p><div id="groups"></div></section>
+    <section class="panel"><h2>14 ngày qua</h2><p class="legend"><span><i class="r"></i>Đúng</span><span><i class="x"></i>Sai</span></p>
+      <div class="cols">${past.map(({ k, a }, i) => `<div title="${dm(k)}: đúng ${a[0]}, sai ${a[1]}">${a[0] + a[1] ? a[0] + a[1] : ''}${a[1] ? `<i class="x" style="height:${H * a[1] / maxP}px"></i>` : ''}${a[0] ? `<i class="r" style="height:${H * a[0] / maxP}px"></i>` : ''}<span>${i % 2 ? k.slice(8) : '&nbsp;'}</span></div>`).join('')}</div></section>
+    <section class="panel"><h2>Từ cần ôn 7 ngày tới</h2><p class="soft small">Hôm nay gồm cả từ quá hạn.</p>
+      <div class="cols">${next.map((d, i) => `<div title="${dm(d.day)}: ${d.n} từ">${d.n || ''}${d.n ? `<i class="k" style="height:${H * d.n / maxN}px"></i>` : ''}<span>${i ? dm(d.day) : 'Nay'}</span></div>`).join('')}</div></section>
+    <section class="panel"><h2>Từ sai nhiều nhất</h2>${hard.length ? `<ul class="words">${hard.map(w => wordRow(w, `sai ${state.w[w.id][3]}, đúng ${state.w[w.id][2]}`)).join('')}</ul><button class="main" id="hard">Ôn ${hard.length} từ này</button>` : '<p class="soft">Chưa có từ nào sai.</p>'}</section>
+    <section class="panel"><h2>Giữ và gửi kết quả</h2><p class="soft">Kết quả chỉ nằm trong trình duyệt này. Lưu một bản nếu bạn sắp đổi máy hoặc xóa dữ liệu duyệt web.</p>
+      <div class="row"><button id="report">Sao chép báo cáo</button><button id="down">Tải tệp sao lưu</button><button id="code">Sao chép mã</button></div>
+      <details><summary>Khôi phục kết quả cũ</summary><label class="file" style="display:inline-block">Chọn tệp sao lưu<input type="file" id="file" accept=".json,application/json"></label>
+      <label class="small" style="display:block;margin-top:10px">hoặc dán mã vào đây<textarea id="paste"></textarea></label><button id="restore">Khôi phục từ mã</button><div id="ask"></div></details></section></div>`;
+  main.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { statBy = b.dataset.tab; drawGroups(); });
+  dressSelect($('#cams'));
+  $('#cams').onchange = e => { statCam = e.target.value; drawGroups(); };
+  drawGroups();
+  if (hard.length) $('#hard').onclick = () => begin(hard);
+  $('#report').onclick = () => copy(report(t, hard), 'Đã sao chép báo cáo');
+  $('#code').onclick = () => copy(JSON.stringify(state), 'Đã sao chép mã');
+  $('#down').onclick = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+    a.download = `tu-vung-ielts-${day}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  $('#file').onchange = async e => { const f = e.target.files[0]; if (f) askRestore(await f.text()); e.target.value = ''; };
+  $('#restore').onclick = () => askRestore($('#paste').value);
+}
+function askRestore(text) {
+  let s; try { s = C.cleanState(JSON.parse(text)); } catch { return toast('Mã hoặc tệp sao lưu không đúng'); }
+  $('#ask').innerHTML = `<p style="margin-top:12px">Bản này có ${Object.keys(s.w).length} từ đã học. Nó sẽ thay toàn bộ kết quả hiện tại (${Object.keys(state.w).length} từ).</p><div class="row"><button class="main" id="ok">Thay kết quả</button><button id="cancel">Hủy</button></div>`;
+  $('#ok').onclick = () => { state = s; session = null; save(); drawStats(); toast(canSave ? 'Đã khôi phục kết quả' : 'Đã mở kết quả nhưng trình duyệt không cho lưu'); };
+  $('#cancel').onclick = () => $('#ask').replaceChildren();
+}
+function report(t, hard) {
+  const weak = C.groupStats(db, state, 'Topic').filter(r => r.right + r.wrong >= 5).sort((a, b) => C.rate(a) - C.rate(b)).slice(0, 3);
+  return [`Kết quả học từ vựng IELTS, ngày ${dm(today())}/${today().slice(0, 4)}`, `Đã học ${t.seen}/${db.words.length} từ, thuộc ${t.known} từ`, `Trả lời đúng ${pct(t.all) || '0%'} (${t.all.right}/${t.all.right + t.all.wrong} lượt)`, `Học liên tiếp ${t.streak} ngày`,
+    weak.length && `Chủ đề yếu nhất: ${weak.map(r => `${r.label} ${pct(r)}`).join(', ')}`, hard.length && `Từ hay sai: ${hard.slice(0, 8).map(w => w.Lemma).join(', ')}`].filter(Boolean).join('\n');
+}
+async function copy(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast('Trình duyệt không cho sao chép'); }
+}
+
+load(); start();
