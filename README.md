@@ -4,6 +4,8 @@ App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp
 
 - `core.js`: đọc Sheet, lọc, lịch ôn, thống kê, chọn đáp án nhiễu cho bài Điền từ. Đổi Sheet ở `SHEET_ID`.
 - `app.js`, `style.css`, `index.html`: giao diện.
+- `khen.js`: câu khen, câu troll sau mỗi lượt, chia theo tỷ lệ đúng. Thêm hoặc sửa câu ở đây.
+- Từ của ngày đổi lúc 0 giờ Việt Nam. Muốn đổi giờ, sửa `DOI_LUC` trong `core.js`.
 
 Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liên kết: Người xem". Không đổi tên sheet, tên cột hoặc `vocab_id` đã có, vì kết quả của người học gắn với `vocab_id`.
 

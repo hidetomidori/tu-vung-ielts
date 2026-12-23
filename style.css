@@ -192,3 +192,6 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 #wotd .vi{margin:4px 0 8px}#wotd .sentence{font-size:16px;line-height:1.45}
 #wotd .clue{margin-top:auto;padding:10px 14px}#wotd .src{margin-bottom:12px}
 }
+
+/* Câu khen sau mỗi lượt */
+.khen{margin:12px 0 14px;padding:14px 18px;border-radius:16px;background:#fdf0c4;font-size:19px;font-weight:600;line-height:1.45;text-wrap:balance}

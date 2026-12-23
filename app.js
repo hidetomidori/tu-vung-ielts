@@ -1,5 +1,6 @@
-import * as C from './core.js?v=5';
-import { dressSelect } from './select.js?v=5';
+import { mucKhen, rutCau } from './khen.js?v=6';
+import * as C from './core.js?v=6';
+import { dressSelect } from './select.js?v=6';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -293,11 +294,23 @@ addEventListener('keydown', e => {
 });
 const wordRow = (w, right) => `<li><span><b>${esc(w.Lemma)}</b> <span class="soft small">${esc(POS[w.POS] ?? w.POS)}</span></span><span>${right}</span></li>`;
 
+// Mỗi lượt một câu, nhớ câu đã hiện trong máy để không lặp; hoàn tác rồi làm lại thì giữ câu cũ nếu cùng mức điểm
+function praise(s, n) {
+  const muc = mucKhen(s.right, n);
+  if (s.khen?.muc !== muc) {
+    let used = {};
+    try { used = JSON.parse(localStorage.getItem(KEY + '-khen')) || {}; } catch {}
+    s.khen = { muc, cau: rutCau(muc, used, s.mode !== 'quiz') };
+    try { localStorage.setItem(KEY + '-khen', JSON.stringify(used)); } catch {}
+  }
+  return s.khen.cau;
+}
 function drawDone() {
   const s = session, n = s.right + s.missed.length, missed = s.missed.map(id => db.byId.get(id));
   const win = n > 0 && s.right / n >= .7;
   const bits = win ? Array.from({ length: 28 }, (_, i) => `<i class="bit" style="left:${(i * 37) % 100}%;background:${HUES[i % HUES.length]};--d:${(i % 7) * .12}s;--x:${(i % 5 - 2) * 24}px"></i>`).join('') : '';
-  main.innerHTML = `<div class="study panel party">${bits}<h1>${win ? 'Giỏi quá! ' : ''}${n ? `${s.mode === 'quiz' ? 'Đúng' : 'Nhớ'} ${s.right} trên ${n} ${s.mode === 'quiz' ? 'câu' : 'từ'}` : 'Xong lượt này'}</h1>
+  main.innerHTML = `<div class="study panel party">${bits}<h1>${n ? `${s.mode === 'quiz' ? 'Đúng' : 'Nhớ'} ${s.right} trên ${n} ${s.mode === 'quiz' ? 'câu' : 'từ'}` : 'Xong lượt này'}</h1>
+    ${n ? `<p class="khen">${esc(praise(s, n))}</p>` : ''}
     <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.</p>
     ${missed.length ? `<h2>Từ cần xem lại</h2><ul class="words">${missed.map(w => wordRow(w, esc(w.Meaning_VI))).join('')}</ul>` : ''}
     <div class="row"><button class="main" id="next">Chọn lượt mới</button>${missed.length ? '<button id="redo">Ôn lại từ sai</button>' : ''}${s.undo.length ? '<button id="undo">Hoàn tác</button>' : ''}<button id="see">Xem thống kê</button></div></div>`;
