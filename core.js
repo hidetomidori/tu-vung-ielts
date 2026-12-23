@@ -7,6 +7,8 @@ export const TABS = {
 };
 export const STEPS = [1, 3, 7, 16, 35]; // số ngày chờ sau mỗi lần nhớ đúng
 export const KNOWN = 3; // từ mức này trở lên coi là đã thuộc
+export const QUIZ_MAX = 2; // Điền từ chỉ đưa từ lên tới mức này, muốn thuộc phải lật thẻ
+export const DROP = 2; // từ đã thuộc mà quên thì lùi mấy mức; từ chưa thuộc về 0
 
 export function parseCSV(text) {
   const rows = []; let row = [], cell = '', quoted = false;
@@ -89,13 +91,21 @@ export function cleanState(raw) {
 }
 
 // retry = thẻ vừa sai quay lại trong cùng phiên: không tính vào tỷ lệ đúng/sai
-export function record(s, id, pid, ok, retry, today) {
+// quiz = bài Điền từ: có thể đoán trúng, nên chỉ đưa từ lên tối đa QUIZ_MAX; từ đã cao hơn thì giữ mức
+export function record(s, id, pid, ok, retry, today, quiz = false) {
   const w = s.w[id] ?? [0, today, 0, 0, today];
+  // Vừa sai trong hôm nay và chưa làm lại đúng (trả lời đúng luôn đẩy hạn sang ngày sau)
+  const slipped = w[4] === today && w[1] <= today;
+  const fix = () => { w[0] = Math.max(w[0], 1); w[1] = addDays(today, 1); }; // làm lại đúng: hẹn ngày mai
   if (retry) {
-    if (ok && w[0] === 0) { w[0] = 1; w[1] = addDays(today, STEPS[0]); }
+    if (ok && w[1] <= today) fix();
   } else {
-    if (!ok) { w[0] = 0; w[1] = today; }
-    else if (w[1] <= today) { w[0] = Math.min(w[0] + 1, STEPS.length); w[1] = addDays(today, STEPS[w[0] - 1]); }
+    if (!ok) { w[0] = w[0] >= KNOWN ? w[0] - DROP : 0; w[1] = today; }
+    else if (slipped) fix();
+    else if (w[1] <= today) {
+      w[0] = Math.max(w[0], Math.min(w[0] + 1, quiz ? QUIZ_MAX : STEPS.length));
+      w[1] = addDays(today, STEPS[w[0] - 1]);
+    }
     // Nhớ đúng khi chưa đến hạn: chỉ ghi thống kê, không đẩy lịch đi xa hơn
     const i = ok ? 0 : 1;
     w[2 + i]++;

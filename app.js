@@ -1,6 +1,6 @@
-import { mucKhen, rutCau } from './khen.js?v=6';
-import * as C from './core.js?v=6';
-import { dressSelect } from './select.js?v=6';
+import { mucKhen, rutCau } from './khen.js?v=7';
+import * as C from './core.js?v=7';
+import { dressSelect } from './select.js?v=7';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -228,7 +228,7 @@ function drawQuiz(c) {
 // Ghi kết quả ngay lúc chọn, để thoát giữa chừng vẫn không mất
 function choose(i) {
   const s = session, c = s.queue[0], ok = c.opts[i].ok;
-  C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, today()); save();
+  C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, today(), true); save();
   if (!c.retry) ok ? s.right++ : s.missed = [...s.missed, c.id];
   if (ok) s.done++;
   s.picked = i; drawCard();
@@ -311,7 +311,7 @@ function drawDone() {
   const bits = win ? Array.from({ length: 28 }, (_, i) => `<i class="bit" style="left:${(i * 37) % 100}%;background:${HUES[i % HUES.length]};--d:${(i % 7) * .12}s;--x:${(i % 5 - 2) * 24}px"></i>`).join('') : '';
   main.innerHTML = `<div class="study panel party">${bits}<h1>${n ? `${s.mode === 'quiz' ? 'Đúng' : 'Nhớ'} ${s.right} trên ${n} ${s.mode === 'quiz' ? 'câu' : 'từ'}` : 'Xong lượt này'}</h1>
     ${n ? `<p class="khen">${esc(praise(s, n))}</p>` : ''}
-    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.</p>
+    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.${s.mode === 'quiz' ? ' Muốn từ được tính là thuộc, hãy ôn thêm bằng Lật thẻ.' : ''}</p>
     ${missed.length ? `<h2>Từ cần xem lại</h2><ul class="words">${missed.map(w => wordRow(w, esc(w.Meaning_VI))).join('')}</ul>` : ''}
     <div class="row"><button class="main" id="next">Chọn lượt mới</button>${missed.length ? '<button id="redo">Ôn lại từ sai</button>' : ''}${s.undo.length ? '<button id="undo">Hoàn tác</button>' : ''}<button id="see">Xem thống kê</button></div></div>`;
   $('#next').onclick = () => { session = null; go('#hoc'); };
@@ -361,7 +361,7 @@ function drawStats() {
   const maxN = Math.max(1, ...next.map(d => d.n)), maxP = Math.max(1, ...past.map(d => d.a[0] + d.a[1])), H = 100;
   main.innerHTML = `<div class="stats">
     <section class="panel full hero"><h1>${t.seen ? t.known ? `Bạn đã thuộc ${t.known} từ` : `Bạn đã học ${t.seen} từ` : 'Chưa có kết quả nào'}</h1>
-      <p class="soft">${t.seen ? 'Một từ được tính là thuộc khi bạn nhớ đúng 3 lần liên tiếp, mỗi lần cách nhau vài ngày.' : 'Học lượt đầu tiên, thống kê sẽ hiện ở đây.'}</p>
+      <p class="soft">${t.seen ? 'Một từ được tính là thuộc khi bạn nhớ đúng 3 lần, mỗi lần cách nhau vài ngày, trong đó lần thứ ba phải là Lật thẻ.' : 'Học lượt đầu tiên, thống kê sẽ hiện ở đây.'}</p>
       <div class="tiles"><div><b>${pct(t.all) || '0%'}</b><span>trả lời đúng</span></div><div><b>${t.all.right + t.all.wrong}</b><span>lượt trả lời</span></div><div><b>${t.seen}</b><span>từ đã học, trên ${db.words.length}</span></div><div><b>${t.streak}</b><span>ngày học liên tiếp</span></div><div><b>${next[0].n}</b><span>từ cần ôn hôm nay</span></div></div></section>
     <section class="panel full"><h2>Tỷ lệ đúng, sai</h2>
       <div class="tabs">${Object.entries(TAB).map(([k, v]) => `<button data-tab="${k}">${v}</button>`).join('')}<select id="cams" aria-label="Lọc theo cuốn">${opts([['', 'Tất cả cuốn'], ...cams()], statCam)}</select></div>
