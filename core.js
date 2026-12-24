@@ -1,4 +1,5 @@
 // Phần xử lý dữ liệu, không đụng tới giao diện.
+import { clash, countable, kind, phrase, phraseForm, plural, verb } from './nhieu.js?v=9';
 export const SHEET_ID = '1ZsHrewfrrOmqsBOg6A6V-woqq3Vu_ZAs0__vCSIDLc4';
 export const TABS = {
   words: ['1_Vocab_Master', ['vocab_id', 'Lemma', 'POS', 'IPA', 'Meaning_VI', 'Definition_EN', 'CEFR_Level', 'Target_Band', 'Topic', 'Question_Role', 'Primary_Sentence']],
@@ -192,7 +193,7 @@ export function forecast(db, s, today) {
 export const hardWords = (db, s) => db.words.filter(w => s.w[w.id]?.[3]).sort((a, b) => s.w[b.id][3] - s.w[a.id][3] || s.w[a.id][2] - s.w[b.id][2]);
 
 /* ---------- Điền từ: chọn 3 đáp án nhiễu ----------
-   Cùng từ loại, cùng dạng (số nhiều, -ed, -ing...), nghĩa không trùng với đáp án đúng. */
+   TU_COT từ lấy trong cột Distractors_3, còn lại app tự chọn: cùng từ loại, cùng dạng (số nhiều, -ed, -ing...), nghĩa không trùng với đáp án đúng. */
 const NOISE = new Set(['có thể', 'không thể', 'một cách', 'khả năng', 'thuộc về', 'sự', 'của', 'và', 'người', 'tính', 'cho', 'không', 'hoặc', 'được', 'bị']);
 const STOP = new Set('the and that with from for are not you something someone somebody very more than which who when have has been being used using person people thing things into about other their them this these those way ways usually especially particular state quality act action process'.split(' '));
 function senses(w) {
@@ -222,26 +223,63 @@ export function formOf(w, surface) {
   if (w.POS !== 'v' || s === l) return 'base';
   return /ing$/.test(s) ? 'ing' : /s$/.test(s) ? 's' : 'ed';
 }
+// Số đáp án nhiễu lấy từ cột Distractors_3 trong mỗi câu (ít nhất 1, phần còn lại app tự chọn)
+export const TU_COT = 2;
+const HAVE = /\b(be|been|being|is|are|was|were|has|have|had|get|got)(\s+(not|also|been|being|\w+ly))*\s+$/i;
+const vowel = t => /^[aeiou]/i.test(t);
+
+// Các từ trong cột Distractors_3 của w, chia theo dạng của chỗ trống. good = khớp hoàn toàn, còn lại chỉ dùng khi thiếu
+function fromSheet(db, w, occ, before) {
+  db.byLemma ??= new Map(db.words.map(x => [x.POS + x.Lemma.toLowerCase(), x]));
+  const perfect = HAVE.test(before), ph = w.POS === 'phrase', form = ph ? phraseForm(w.Lemma, occ.Surface_Form) : formOf(w, occ.Surface_Form), out = [];
+  for (const l of (w.Distractors_3 ?? '').split(',').map(x => x.trim()).filter(Boolean)) {
+    const o = db.byLemma.get(w.POS + l.toLowerCase());
+    if (!o || o === w || clash(w.Lemma, o.Lemma)) continue;
+    let text = o.Lemma, good = true;
+    if (ph) { good = kind(o.Lemma) === kind(w.Lemma) && (form !== 's' || kind(o.Lemma) !== 'n' || countable(o.Lemma)); text = phrase(o.Lemma, good ? form : 'base', perfect); }
+    else if (form !== 'base') {
+      const real = o.occ.map(x => x.Surface_Form).find(t => formOf(o, t) === form);
+      if (w.POS === 'v') text = form === 'ed' ? verb(o.Lemma, form, perfect) : real ?? verb(o.Lemma, form);
+      else if (real || countable(o.Lemma)) text = real ?? plural(o.Lemma);
+      else good = false;
+    }
+    out.push({ o, text, good });
+  }
+  return out;
+}
 export function options(db, w, occ, rnd = Math.random) {
   const form = formOf(w, occ.Surface_Form), parts = splitTarget(occ.Original_Sentence, occ.Surface_Form);
   const rest = parts.filter((_, i) => i % 2 === 0).join(' ').toLowerCase();
-  const art = /\b(an?)\s+$/i.exec(parts[0])?.[1].toLowerCase(), vowel = t => /^[aeiou]/i.test(t);
-  const used = new Set([occ.Surface_Form.toLowerCase()]), pool = [];
+  const art = /\b(an?)\s+$/i.test(parts[0]), fits = t => !art || vowel(t) === vowel(occ.Surface_Form);
+  const used = new Set([occ.Surface_Form.toLowerCase()]), pickd = [], pool = [];
+  const fresh = t => !used.has(t.toLowerCase()) && !rest.includes(t.toLowerCase());
+
+  // 1. Từ trong cột Distractors_3: khớp dạng và khớp a/an trước, luôn có ít nhất một
+  const sheet = fromSheet(db, w, occ, parts[0]).filter(p => fresh(p.text)).map(p => ({ ...p, rank: (p.good ? 0 : 4) + (fits(p.text) ? 0 : 2) + rnd() })).sort((a, b) => a.rank - b.rank);
+  for (const p of sheet) if (pickd.length < TU_COT && (!pickd.length || p.rank < 1)) { pickd.push(p); used.add(p.text.toLowerCase()); }
+
+  // 2. Phần còn lại: cùng từ loại, cùng dạng, nghĩa khác hẳn
   for (const o of db.words) {
-    if (o === w || o.POS !== w.POS) continue;
-    const text = o.occ.map(x => x.Surface_Form).find(t => formOf(o, t) === form);
-    if (!text || used.has(text.toLowerCase()) || rest.includes(text.toLowerCase()) || similar(w, o)) continue;
-    if (art && vowel(text) !== vowel(occ.Surface_Form)) continue;
-    used.add(text.toLowerCase());
+    if (o === w || o.POS !== w.POS || clash(w.Lemma, o.Lemma) || (w.POS === 'phrase' && kind(o.Lemma) !== kind(w.Lemma))) continue;
+    if (w.POS === 'phrase' && kind(w.Lemma) === 'n' && !countable(o.Lemma) && phraseForm(w.Lemma, occ.Surface_Form) === 's') continue;
+    const text = w.POS === 'phrase' ? phrase(o.Lemma, phraseForm(w.Lemma, occ.Surface_Form), HAVE.test(parts[0])) : o.occ.map(x => x.Surface_Form).find(t => formOf(o, t) === form);
+    if (!text || !fresh(text) || !fits(text) || similar(w, o)) continue;
     // Ưu tiên cùng trình độ, khác chủ đề để ít khi có hai từ cùng điền được
-    pool.push({ o, text, rank: (o.CEFR_Level === w.CEFR_Level ? 0 : 1) + (o.Topic !== w.Topic ? 0 : 1) + rnd() });
+    pool.push({ o, text, rank: (o.CEFR_Level === w.CEFR_Level ? 0 : 1) + (o.Topic !== w.Topic ? 0 : 1) + (w.POS === 'phrase' && formOf(o, o.Lemma) !== formOf(w, w.Lemma) ? 3 : 0) + rnd() });
   }
   pool.sort((a, b) => a.rank - b.rank);
-  const pickd = [];
-  for (const p of pool) { if (pickd.length === 3) break; if (!pickd.some(q => similar(q.o, p.o))) pickd.push(p); }
+  for (const p of pool) {
+    if (pickd.length >= 3) break;
+    if (pickd.some(q => q.o === p.o || similar(q.o, p.o)) || used.has(p.text.toLowerCase())) continue;
+    pickd.push(p); used.add(p.text.toLowerCase());
+  }
+  // Chỗ trống là tính từ so sánh hơn (denser): đáp án nhiễu cũng phải là so sánh hơn
+  if (w.POS === 'adj' && /er$/i.test(occ.Surface_Form) && occ.Surface_Form.toLowerCase() !== w.Lemma.toLowerCase()) for (const p of pickd) p.text = 'more ' + p.text;
   const big = /^[A-Z]/.test(occ.Surface_Form), show = t => big ? t[0].toUpperCase() + t.slice(1) : /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
   const list = [{ id: w.id, text: occ.Surface_Form, ok: true }, ...pickd.map(p => ({ id: p.o.id, text: show(p.text), ok: false }))];
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  // Có đáp án không hợp với "a" hoặc "an" đứng trước chỗ trống: màn hình sẽ ghi "a(n)" để không lộ đáp án
+  list.an = art && list.some(x => vowel(x.text) !== vowel(occ.Surface_Form));
   return list;
 }
 

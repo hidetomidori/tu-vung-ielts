@@ -171,6 +171,7 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 .after p{margin-bottom:6px}.after .lemma{font-size:28px}
 .quiz.over{animation:none}
 @media(max-width:600px){.opts{gap:8px}.opts button{gap:9px;padding:9px 10px;font-size:16px}.opts b{width:28px;height:28px}.quiz .sentence{font-size:19px}}
+@media(max-width:520px){.opts{grid-template-columns:minmax(0,1fr)}.opts button{min-height:50px}}
 
 /* Từ của ngày */
 .home{grid-template-rows:auto 1fr}.home>:first-child{grid-row:1/3}

@@ -1,6 +1,6 @@
-import { mucKhen, rutCau } from './khen.js?v=8';
-import * as C from './core.js?v=8';
-import { dressSelect } from './select.js?v=8';
+import { mucKhen, rutCau } from './khen.js?v=9';
+import * as C from './core.js?v=9';
+import { dressSelect } from './select.js?v=9';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -206,7 +206,7 @@ function drawQuiz(c) {
   c.opts ??= C.options(db, w, c.occ);
   const good = over && c.opts[picked].ok;
   const gap = over ? null : '<span class="gap" role="img" aria-label="chỗ trống"></span>';
-  const text = C.splitTarget(c.occ.Original_Sentence, c.occ.Surface_Form).map((t, i) => i % 2 ? gap ?? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+  const text = C.splitTarget(c.occ.Original_Sentence, c.occ.Surface_Form).map((t, i) => i % 2 ? gap ?? `<mark>${esc(t)}</mark>` : esc(!over && c.opts.an ? t.replace(/\ban?(\s+)$/, 'a(n)$1').replace(/\bAn?(\s+)$/, 'A(n)$1') : t)).join('');
   main.innerHTML = `<div class="study"><div class="top"><button id="quit">Dừng</button><div class="bar"><i style="width:${100 * s.done / s.total}%"></i></div><span>${s.done}/${s.total}</span></div>
     <article class="card quiz${over ? ' over' : ''}" style="--hue:${hue(w.Topic)}"><p class="src">${source(c.occ)}</p><p class="sentence">${text}</p>
       <p class="hint soft">Điền ${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', làm lại câu vừa sai' : ''}</p>
