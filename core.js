@@ -162,6 +162,17 @@ export function groupStats(db, s, by) {
   }
   return [...g.values()];
 }
+
+/* Biểu đồ mạng nhện theo chủ đề. MOC: [vòng ngoài cùng, dưới mức này là đỏ, dưới mức này là vàng], đơn vị %.
+   Vòng ngoài là mốc nhỏ nhất chứa được nhánh dài nhất, để lúc mới học vẫn thấy chỗ lõm. */
+export const MOC = [[6, 2, 4], [12, 4, 8], [30, 10, 20], [60, 20, 40], [100, 35, 70]];
+export function radar(db, s, by = 'known') {
+  const rows = groupStats(db, s, 'Topic').filter(r => r.key).map(r => ({ ...r, pct: 100 * r[by] / r.total })).sort((a, b) => a.key.localeCompare(b.key));
+  const top = Math.max(0, ...rows.map(r => r.pct)), scale = MOC.find(m => top <= m[0]) ?? MOC.at(-1);
+  for (const r of rows) { const p = Math.round(r.pct); r.tone = p < scale[1] ? 'low' : p < scale[2] ? 'mid' : 'high'; }
+  const weak = [...rows].sort((a, b) => a.pct - b.pct || b.total - a.total)[0]; // bằng nhau thì chọn chủ đề nhiều từ hơn
+  return { rows, scale, weak };
+}
 export const rate = r => r.right + r.wrong ? r.right / (r.right + r.wrong) : null;
 
 export function streak(s, today) {

@@ -195,3 +195,23 @@ header{position:relative;max-width:none;padding-inline:max(16px,calc((100vw - 10
 
 /* Câu khen sau mỗi lượt */
 .khen{margin:12px 0 14px;padding:14px 18px;border-radius:16px;background:#fdf0c4;font-size:19px;font-weight:600;line-height:1.45;text-wrap:balance}
+
+/* Điểm mù IELTS: biểu đồ mạng nhện */
+.low{--c:#e5372c;--c-bed:#ffe3df;--c-text:#c3271d}.mid{--c:#f2ab00;--c-bed:#fff3c9;--c-text:#8a5f00}.high{--c:#1fab75;--c-bed:#dcf6ea;--c-text:#12805a}
+.web{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,2fr);gap:12px 28px;align-items:center}
+#web svg{display:block}
+#web .bed{fill:var(--c-bed)}#web .fill polygon{fill:var(--c);fill-opacity:.62}#web .fill .edge{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+#web .ring{fill:none;stroke:var(--ink);stroke-opacity:.14}
+#web .tick{font-size:11.5px;fill:var(--soft);paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+#web [data-t]{cursor:pointer;outline:0}#web .hit{fill:transparent}#web .pill{fill:transparent}
+#web circle{fill:var(--c);stroke:#fff;stroke-width:2}
+#web text{font-weight:600;fill:var(--ink)}#web .v{fill:var(--c-text);font-weight:800}
+#web [data-t]:hover .pill{fill:var(--track)}#web [aria-pressed=true] .pill{fill:var(--c-bed)}#web [aria-pressed=true] .hit{stroke:var(--ink);stroke-width:2;stroke-linejoin:round}
+#web [data-t]:focus-visible .pill{stroke:var(--right);stroke-width:3}
+.side .figure small{font:700 20px/1 var(--fun)}
+.side h3{font:700 24px/1.2 var(--fun);margin:8px 0 0}.side .figure{font:800 56px/1.05 var(--fun);color:var(--c-text);margin:4px 0}
+.side .tag{display:inline-block;margin:0;padding:4px 12px;border-radius:10px;background:var(--c-bed);color:var(--c-text);font-weight:700;font-size:14px}
+.side button{margin:0 8px 8px 0}.side .legend{margin:14px 0 8px}.side .legend i{background:var(--c)}.side .small{margin-bottom:6px}
+@media(max-width:760px){.web{grid-template-columns:minmax(0,1fr)}#web{margin-inline:-10px}}
+@media(prefers-reduced-motion:no-preference){#web .grow{animation:grow .6s cubic-bezier(.2,1.3,.4,1)}}
+@keyframes grow{from{transform:scale(.1)}}

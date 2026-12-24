@@ -6,6 +6,7 @@ App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp
 - `app.js`, `style.css`, `index.html`: giao diện.
 - `khen.js`: câu khen, câu troll sau mỗi lượt, chia theo tỷ lệ đúng. Thêm hoặc sửa câu ở đây.
 - Lịch ôn trong `core.js`: `STEPS` là số ngày chờ, Điền từ chỉ lên tới mức `QUIZ_MAX`, từ đã thuộc mà quên thì lùi `DROP` mức.
+- Biểu đồ "Điểm mù IELTS" ở trang Thống kê: các mốc và ngưỡng màu nằm ở `MOC` trong `core.js`. Mỗi giá trị khác nhau của cột `Topic` là một nhánh.
 - Từ của ngày đổi lúc 0 giờ Việt Nam. Muốn đổi giờ, sửa `DOI_LUC` trong `core.js`.
 
 Sheet cần được chia sẻ ở chế độ "Bất kỳ ai có đường liên kết: Người xem". Không đổi tên sheet, tên cột hoặc `vocab_id` đã có, vì kết quả của người học gắn với `vocab_id`.
