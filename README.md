@@ -7,6 +7,7 @@ App flash card học từ vựng IELTS Reading. Dữ liệu đọc trực tiếp
 - `nhieu.js`: các cặp từ không được làm đáp án nhiễu cho nhau (danh sách `CAM`) và cách chia dạng từ. Số đáp án lấy từ cột `Distractors_3` là `TU_COT` trong `core.js`.
 - `khen.js`: câu khen, câu troll sau mỗi lượt, chia theo tỷ lệ đúng. Thêm hoặc sửa câu ở đây.
 - Lịch ôn trong `core.js`: `STEPS` là số ngày chờ, Điền từ chỉ lên tới mức `QUIZ_MAX`, từ đã thuộc mà quên thì lùi `DROP` mức.
+- Nút "Đã thuộc": từ được đánh dấu không còn xuất hiện trong các lượt học, tính là thuộc trong thống kê, và lấy lại được ở trang Thống kê. Lưu ở mục `k` của kết quả.
 - Biểu đồ "Điểm mù IELTS" ở trang Thống kê: các mốc và ngưỡng màu nằm ở `MOC` trong `core.js`. Mỗi giá trị khác nhau của cột `Topic` là một nhánh.
 - Từ của ngày đổi lúc 0 giờ Việt Nam. Muốn đổi giờ, sửa `DOI_LUC` trong `core.js`.
 

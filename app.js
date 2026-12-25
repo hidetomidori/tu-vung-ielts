@@ -1,6 +1,6 @@
-import { mucKhen, rutCau } from './khen.js?v=9';
-import * as C from './core.js?v=9';
-import { dressSelect } from './select.js?v=9';
+import { mucKhen, rutCau } from './khen.js?v=10';
+import * as C from './core.js?v=10';
+import { dressSelect } from './select.js?v=10';
 
 const KEY = 'ielts-vocab-v1', FKEY = 'ielts-vocab-filter', CACHE = 'ielts-vocab-data';
 const main = document.getElementById('main');
@@ -47,7 +47,8 @@ addEventListener('storage', e => { // app đang mở ở tab khác
 });
 
 let toastTimer;
-function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', 2600); }
+function toast(t, ms = 2600) { const el = document.getElementById('toast'); el.textContent = t; el.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = '', ms); }
+function hush() { document.getElementById('toast').className = ''; }
 
 /* ---------- Đọc Google Sheet ---------- */
 async function getTab(tab) {
@@ -86,7 +87,7 @@ function route() {
   document.querySelectorAll('nav a').forEach(a => a.hash === (stats ? '#thong-ke' : '#hoc') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   stats ? drawStats() : session ? drawCard() : drawHome();
 }
-addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { hush(); route(); scrollTo(0, 0); });
 const go = hash => location.hash === hash ? route() : location.hash = hash;
 
 /* ---------- Chọn bộ từ ---------- */
@@ -150,13 +151,14 @@ function drawSum() {
   main.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === filter.mode));
   $('#about').textContent = MODE[filter.mode][1];
   const r = C.pick(db, state, filter, today()), n = filter.size === '0' ? r.list.length : Math.min(+filter.size, r.list.length);
-  const none = !r.all.length ? 'Không có từ nào khớp. Hãy bỏ bớt một điều kiện lọc.' : 'Không còn từ nào thuộc nhóm này. Hãy đổi mục "Ưu tiên".';
+  const none = !r.all.length && r.marked ? 'Bạn đã đánh dấu thuộc hết nhóm này rồi. Chọn nhóm khác nhé.' : !r.all.length ? 'Không có từ nào khớp. Hãy bỏ bớt một điều kiện lọc.' : 'Không còn từ nào thuộc nhóm này. Hãy đổi mục "Ưu tiên".';
   $('#sum').innerHTML = `<p class="big">${r.all.length}</p><p>từ khớp với lựa chọn</p>
     <ul class="counts"><li><b>${r.due.length}</b>đến hạn</li><li><b>${r.fresh.length}</b>từ mới</li><li><b>${r.hard.length}</b>hay sai</li></ul>
     <div class="row"><button class="main" id="start"${n ? '' : ' disabled'}>${!n ? 'Chưa có từ' : filter.mode === 'quiz' ? `Làm ${n} câu` : `Học ${n} thẻ`}</button>
     <button id="clear">Xóa bộ lọc</button></div>
     ${n ? '' : `<p class="small" style="margin-top:12px">${none}</p>`}`;
   $('#note').innerHTML = `<p class="soft small" style="margin:20px 0 0">${canSave ? 'Kết quả tự lưu trong trình duyệt này. Hãy luôn mở app bằng cùng một trình duyệt.' : 'Trình duyệt này không cho lưu kết quả. Hãy thử tắt chế độ ẩn danh.'}</p>
+    ${r.marked ? `<p class="soft small" style="margin:6px 0 0">Đã bỏ qua ${r.marked} từ bạn đánh dấu thuộc. Muốn học lại từ nào thì vào Thống kê.</p>` : ''}
     ${offline ? `<p class="small" style="margin-top:8px">${esc(offline)}</p>` : ''}`;
   $('#start').onclick = () => begin(r.list.slice(0, n));
   $('#clear').onclick = () => { filter = { ...C.NO_FILTER, size: filter.size, mode: filter.mode }; saveFilter(); drawHome(); };
@@ -164,13 +166,15 @@ function drawSum() {
 
 /* ---------- Học thẻ ---------- */
 function begin(words, mode = filter.mode) {
-  session = { mode, picked: null, queue: words.map(w => ({ id: w.id, occ: C.pickOcc(w, state, filter), retry: false })), total: words.length, done: 0, right: 0, missed: [], open: false, undo: [] };
+  session = { mode, picked: null, ids: words.map(w => w.id), queue: words.map(w => ({ id: w.id, occ: C.pickOcc(w, state, filter), retry: false })), total: words.length, done: 0, right: 0, missed: [], open: false, undo: [] };
   go('#hoc'); scrollTo(0, 0);
 }
 const mark = x => C.splitTarget(x.Original_Sentence, x.Surface_Form).map((t, i) => i % 2 ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
 const source = x => { const p = db.passById.get(x.Passage_ID); return `${esc(p.Cam_Book)}, ${esc(p.Test_Num)}, ${esc(p.Passage_Num)}: ${esc(p.Passage_Title)}`; };
 
+const KNOW = '<button class="know" id="know" title="Từ quá quen, không cần gặp lại">Đã thuộc<kbd>T</kbd></button>';
 function drawCard() {
+  hush(); // thông báo của thẻ trước không còn đúng nữa
   const s = session, c = s.queue[0];
   if (!c) return drawDone();
   if (s.mode === 'quiz') return drawQuiz(c);
@@ -183,13 +187,13 @@ function drawCard() {
         <p class="sentence">${mark(c.occ)}</p><p class="src" style="margin:8px 0 0">${source(c.occ)}</p>
         ${tags(w)}
         ${others.length ? `<details><summary>Gặp ở ${others.length} bài khác</summary>${others.map(x => `<p>${mark(x)}<br><span class="soft small">${source(x)}</span></p>`).join('')}</details>` : ''}</article>
-      <div class="answer"><button class="no" id="no">Chưa nhớ<kbd>1</kbd></button><button class="yes" id="yes">Nhớ<kbd>2</kbd></button></div>`
+      <div class="answer three"><button class="no" id="no">Chưa nhớ<kbd>1</kbd></button><button class="yes" id="yes">Nhớ<kbd>2</kbd></button>${KNOW}</div>`
     : `<article class="card front" style="--hue:${hue(w.Topic)}"><p class="src">${source(c.occ)}</p><p class="sentence">${mark(c.occ)}</p>
         <p class="hint soft">${esc(POS[w.POS] ?? w.POS)}${c.retry ? ', ôn lại từ vừa quên' : ''}</p>
         ${!w.Hint_VI?.trim() ? '' : s.clue ? clueBox(w) : '<button class="clue-btn" id="clue">Gợi ý<kbd>G</kbd></button>'}</article>
-      <div class="answer"><button class="main one" id="flip">Lật thẻ<kbd>phím cách</kbd></button></div>`) + '</div>';
+      <div class="answer two"><button class="main" id="flip">Lật thẻ<kbd>phím cách</kbd></button>${KNOW}</div>`) + '</div>';
   $('#quit').onclick = () => { session = s.done || s.missed.length ? { ...s, queue: [] } : null; route(); };
-  $('#undo').onclick = undo;
+  $('#undo').onclick = undo; $('#know').onclick = know;
   if (s.open) { $('#say').onclick = () => say(w.Lemma); $('#no').onclick = () => answer(false); $('#yes').onclick = () => answer(true); swipe($('.card')); }
   else {
     $('#flip').onclick = flip; $('.card').onclick = flip;
@@ -217,7 +221,8 @@ function drawQuiz(c) {
       }).join('')}</div>
       ${over ? `<div class="after"><p class="verdict ${good ? 'ok' : 'bad'}" role="status">${good ? 'Đúng rồi!' : 'Chưa đúng, câu này sẽ quay lại sau vài câu.'}</p>
         <div class="row"><b class="lemma">${esc(w.Lemma)}</b><button id="say">Nghe</button></div><p><span class="ipa">${esc(w.IPA)}</span></p><p>${esc(w.Definition_EN)}</p>${tags(w)}</div>` : ''}</article>
-    ${over ? '<div class="answer"><button class="main one" id="more">Câu tiếp<kbd>phím cách</kbd></button></div>' : ''}</div>`;
+    ${over ? `<div class="answer${good ? ' two' : ''}"><button class="main${good ? '' : ' one'}" id="more">Câu tiếp<kbd>phím cách</kbd></button>${good ? KNOW : ''}</div>` : ''}</div>`;
+  if (good) { $('#know').setAttribute('aria-pressed', !!state.k[w.id]); $('#know').onclick = knowQuiz; }
   $('#quit').onclick = () => { session = s.right || s.missed.length ? { ...s, queue: [] } : null; route(); };
   if (over) { $('#more').onclick = nextQuiz; $('#say').onclick = () => say(w.Lemma); $('#more').focus({ preventScroll: true }); }
   else {
@@ -239,12 +244,29 @@ function nextQuiz() {
   s.picked = null; s.clue = false; drawCard(); scrollTo(0, 0);
 }
 
+// Từ quá quen: cất đi, cả hai kiểu bài đều không hỏi nữa. Không tính là một lần đúng hay sai
+function know() {
+  const s = session, [c, ...rest] = s.queue, w = db.byId.get(c.id);
+  snap(); state.k[c.id] = today(); save();
+  s.queue = rest; s.done++; s.open = s.clue = false; drawCard(); scrollTo(0, 0);
+  toast(`Đã cất "${w.Lemma}" (${w.Meaning_VI}). Nhầm thì bấm Hoàn tác.`, 4500);
+}
+// Điền từ không có Hoàn tác, nên nút này bấm lần nữa là bỏ đánh dấu
+function knowQuiz() {
+  const id = session.queue[0].id, on = !state.k[id];
+  if (on) state.k[id] = today(); else delete state.k[id];
+  save(); $('#know').setAttribute('aria-pressed', on);
+  toast(on ? 'Từ này sẽ không xuất hiện nữa. Bấm lần nữa để bỏ đánh dấu.' : 'Đã bỏ đánh dấu, từ này sẽ quay lại như thường.', 3500);
+}
 function flip() { session.open = true; drawCard(); scrollTo(0, 0); }
+function snap() { // ghi lại trước mỗi lần trả lời để Hoàn tác
+  const s = session;
+  s.undo.push({ state: structuredClone(state), queue: s.queue, done: s.done, right: s.right, missed: s.missed, open: s.open });
+  if (s.undo.length > 10) s.undo.shift();
+}
 function answer(ok) {
   const s = session, [c, ...rest] = s.queue, day = today();
-  s.undo.push({ state: structuredClone(state), queue: s.queue, done: s.done, right: s.right, missed: s.missed });
-  if (s.undo.length > 10) s.undo.shift();
-  C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, day); save();
+  snap(); C.record(state, c.id, c.occ.Passage_ID, ok, c.retry, day); save();
   if (!c.retry) ok ? s.right++ : s.missed = [...s.missed, c.id];
   if (ok) { s.queue = rest; s.done++; }
   else s.queue = [...rest.slice(0, 4), { ...c, retry: true }, ...rest.slice(4)];
@@ -253,7 +275,7 @@ function answer(ok) {
 function undo() {
   const u = session?.undo.pop(); if (!u) return;
   ({ state } = u); save();
-  Object.assign(session, { queue: u.queue, done: u.done, right: u.right, missed: u.missed, open: true, clue: false });
+  Object.assign(session, { queue: u.queue, done: u.done, right: u.right, missed: u.missed, open: u.open, clue: false });
   drawCard();
 }
 function say(text) {
@@ -281,6 +303,7 @@ addEventListener('keydown', e => {
     else if (!over && k === 'g' && $('#clue')) clue();
     else if (over && (k === ' ' || k === 'enter')) nextQuiz();
     else if (over && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
+    else if (over && k === 't' && $('#know')) knowQuiz();
     else return;
   }
   else if (!session.open && (k === ' ' || k === 'enter')) flip();
@@ -288,6 +311,7 @@ addEventListener('keydown', e => {
   else if (session.open && (k === '2' || k === 'arrowright')) answer(true);
   else if (session.open && k === 'p') say(db.byId.get(session.queue[0].id).Lemma);
   else if (!session.open && k === 'g' && $('#clue')) clue();
+  else if (k === 't') know();
   else if (k === 'u') undo();
   else return;
   e.preventDefault();
@@ -306,12 +330,13 @@ function praise(s, n) {
   return s.khen.cau;
 }
 function drawDone() {
-  const s = session, n = s.right + s.missed.length, missed = s.missed.map(id => db.byId.get(id));
+  const s = session, n = s.right + s.missed.length, missed = s.missed.filter(id => !state.k[id]).map(id => db.byId.get(id)), put = s.ids.filter(id => state.k[id]).length;
   const win = n > 0 && s.right / n >= .7;
   const bits = win ? Array.from({ length: 28 }, (_, i) => `<i class="bit" style="left:${(i * 37) % 100}%;background:${HUES[i % HUES.length]};--d:${(i % 7) * .12}s;--x:${(i % 5 - 2) * 24}px"></i>`).join('') : '';
   main.innerHTML = `<div class="study panel party">${bits}<h1>${n ? `${s.mode === 'quiz' ? 'Đúng' : 'Nhớ'} ${s.right} trên ${n} ${s.mode === 'quiz' ? 'câu' : 'từ'}` : 'Xong lượt này'}</h1>
     ${n ? `<p class="khen">${esc(praise(s, n))}</p>` : ''}
-    <p class="soft">Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.${s.mode === 'quiz' ? ' Muốn từ được tính là thuộc, hãy ôn thêm bằng Lật thẻ.' : ''}</p>
+    ${put ? `<p>Bạn đã cất <b>${put}</b> từ vào nhóm "Đã thuộc". Các từ này sẽ không xuất hiện nữa.</p>` : ''}
+    <p class="soft"${n ? '' : ' hidden'}>Tính theo lần trả lời đầu tiên của mỗi từ. Từ trả lời đúng sẽ quay lại sau vài ngày.${s.mode === 'quiz' ? ' Muốn từ được tính là thuộc, hãy ôn thêm bằng Lật thẻ.' : ''}</p>
     ${missed.length ? `<h2>Từ cần xem lại</h2><ul class="words">${missed.map(w => wordRow(w, esc(w.Meaning_VI))).join('')}</ul>` : ''}
     <div class="row"><button class="main" id="next">Chọn lượt mới</button>${missed.length ? '<button id="redo">Ôn lại từ sai</button>' : ''}${s.undo.length ? '<button id="undo">Hoàn tác</button>' : ''}<button id="see">Xem thống kê</button></div></div>`;
   $('#next').onclick = () => { session = null; go('#hoc'); };
@@ -427,8 +452,8 @@ function drawRadar() {
 }
 function totals() {
   const all = Object.values(state.d).reduce((a, d) => ({ right: a.right + d[0], wrong: a.wrong + d[1] }), { right: 0, wrong: 0 });
-  const seen = db.words.filter(w => state.w[w.id]), known = seen.filter(w => state.w[w.id][0] >= C.KNOWN);
-  return { all, seen: seen.length, known: known.length, streak: C.streak(state, today()) };
+  const count = f => db.words.filter(w => f(state, w.id)).length;
+  return { all, seen: count(C.isSeen), known: count(C.isKnown), marked: C.marked(db, state).length, streak: C.streak(state, today()) };
 }
 function drawStats() {
   const t = totals(), day = today(), hard = C.hardWords(db, state).slice(0, 12), next = C.forecast(db, state, day);
@@ -436,7 +461,7 @@ function drawStats() {
   const maxN = Math.max(1, ...next.map(d => d.n)), maxP = Math.max(1, ...past.map(d => d.a[0] + d.a[1])), H = 100;
   main.innerHTML = `<div class="stats">
     <section class="panel full hero"><h1>${t.seen ? t.known ? `Bạn đã thuộc ${t.known} từ` : `Bạn đã học ${t.seen} từ` : 'Chưa có kết quả nào'}</h1>
-      <p class="soft">${t.seen ? 'Một từ được tính là thuộc khi bạn nhớ đúng 3 lần, mỗi lần cách nhau vài ngày, trong đó lần thứ ba phải là Lật thẻ.' : 'Học lượt đầu tiên, thống kê sẽ hiện ở đây.'}</p>
+      <p class="soft">${t.seen ? 'Một từ được tính là thuộc khi bạn nhớ đúng 3 lần, mỗi lần cách nhau vài ngày, trong đó lần thứ ba phải là Lật thẻ, hoặc khi bạn tự bấm "Đã thuộc".' : 'Học lượt đầu tiên, thống kê sẽ hiện ở đây.'}</p>
       <div class="tiles"><div><b>${pct(t.all) || '0%'}</b><span>trả lời đúng</span></div><div><b>${t.all.right + t.all.wrong}</b><span>lượt trả lời</span></div><div><b>${t.seen}</b><span>từ đã học, trên ${db.words.length}</span></div><div><b>${t.streak}</b><span>ngày học liên tiếp</span></div><div><b>${next[0].n}</b><span>từ cần ôn hôm nay</span></div></div></section>
     <section class="panel full" id="radar"><h2>Điểm mù IELTS</h2><p class="soft">Nhánh nào lõm vào là chủ đề bạn còn yếu. Bấm vào một nhánh để xem và học chủ đề đó.</p>
       <div class="tabs">${Object.entries(RADAR).map(([k, v]) => `<button data-radar="${k}">${v[0]}</button>`).join('')}</div>
@@ -449,7 +474,8 @@ function drawStats() {
     <section class="panel"><h2>Từ cần ôn 7 ngày tới</h2><p class="soft small">Hôm nay gồm cả từ quá hạn.</p>
       <div class="cols">${next.map((d, i) => `<div title="${dm(d.day)}: ${d.n} từ">${d.n || ''}${d.n ? `<i class="k" style="height:${H * d.n / maxN}px"></i>` : ''}<span>${i ? dm(d.day) : 'Nay'}</span></div>`).join('')}</div></section>
     <section class="panel"><h2>Từ sai nhiều nhất</h2>${hard.length ? `<ul class="words">${hard.map(w => wordRow(w, `sai ${state.w[w.id][3]}, đúng ${state.w[w.id][2]}`)).join('')}</ul><button class="main" id="hard">Ôn ${hard.length} từ này</button>` : '<p class="soft">Chưa có từ nào sai.</p>'}</section>
-    <section class="panel"><h2>Giữ và gửi kết quả</h2><p class="soft">Kết quả chỉ nằm trong trình duyệt này. Lưu một bản nếu bạn sắp đổi máy hoặc xóa dữ liệu duyệt web.</p>
+    <section class="panel"><h2>Từ bạn đánh dấu đã thuộc</h2>${t.marked ? `<p class="soft">${t.marked} từ này không xuất hiện trong các lượt học. Bấm "Học lại" để đưa một từ trở về.</p><ul class="words kept" id="kept" tabindex="0" aria-label="Từ đã đánh dấu thuộc">${C.marked(db, state).map(w => `<li><span><b>${esc(w.Lemma)}</b> <span class="soft small">${esc(POS[w.POS] ?? w.POS)}</span><small>${esc(w.Meaning_VI)}</small></span><button data-back="${esc(w.id)}" aria-label="Học lại ${esc(w.Lemma)}">Học lại</button></li>`).join('')}</ul>` : '<p class="soft">Chưa có từ nào. Khi học, gặp từ quá quen thì bấm "Đã thuộc" để khỏi gặp lại.</p>'}</section>
+    <section class="panel full"><h2>Giữ và gửi kết quả</h2><p class="soft">Kết quả chỉ nằm trong trình duyệt này. Lưu một bản nếu bạn sắp đổi máy hoặc xóa dữ liệu duyệt web.</p>
       <div class="row"><button id="report">Sao chép báo cáo</button><button id="down">Tải tệp sao lưu</button><button id="code">Sao chép mã</button></div>
       <details><summary>Khôi phục kết quả cũ</summary><label class="file" style="display:inline-block">Chọn tệp sao lưu<input type="file" id="file" accept=".json,application/json"></label>
       <label class="small" style="display:block;margin-top:10px">hoặc dán mã vào đây<textarea id="paste"></textarea></label><button id="restore">Khôi phục từ mã</button><div id="ask"></div></details></section></div>`;
@@ -460,6 +486,14 @@ function drawStats() {
   $('#cams').onchange = e => { statCam = e.target.value; drawGroups(); };
   drawGroups();
   if (hard.length) $('#hard').onclick = () => begin(hard);
+  if (t.marked) $('#kept').onclick = e => {
+    const b = e.target.closest('[data-back]'); if (!b) return;
+    const id = b.dataset.back, i = [...main.querySelectorAll('[data-back]')].indexOf(b), top = $('#kept').scrollTop, y = scrollY;
+    delete state.k[id]; save(); drawStats(); scrollTo(0, y);
+    if ($('#kept')) $('#kept').scrollTop = top;
+    const all = main.querySelectorAll('[data-back]'); all[Math.min(i, all.length - 1)]?.focus({ preventScroll: true });
+    toast(`Đã đưa "${db.byId.get(id).Lemma}" trở lại danh sách học`);
+  };
   $('#report').onclick = () => copy(report(t, hard), 'Đã sao chép báo cáo');
   $('#code').onclick = () => copy(JSON.stringify(state), 'Đã sao chép mã');
   $('#down').onclick = () => {
@@ -471,13 +505,13 @@ function drawStats() {
 }
 function askRestore(text) {
   let s; try { s = C.cleanState(JSON.parse(text)); } catch { return toast('Mã hoặc tệp sao lưu không đúng'); }
-  $('#ask').innerHTML = `<p style="margin-top:12px">Bản này có ${Object.keys(s.w).length} từ đã học. Nó sẽ thay toàn bộ kết quả hiện tại (${Object.keys(state.w).length} từ).</p><div class="row"><button class="main" id="ok">Thay kết quả</button><button id="cancel">Hủy</button></div>`;
+  $('#ask').innerHTML = `<p style="margin-top:12px">Bản này có ${C.countSeen(s)} từ đã học. Nó sẽ thay toàn bộ kết quả hiện tại (${C.countSeen(state)} từ).</p><div class="row"><button class="main" id="ok">Thay kết quả</button><button id="cancel">Hủy</button></div>`;
   $('#ok').onclick = () => { state = s; session = null; save(); drawStats(); toast(canSave ? 'Đã khôi phục kết quả' : 'Đã mở kết quả nhưng trình duyệt không cho lưu'); };
   $('#cancel').onclick = () => $('#ask').replaceChildren();
 }
 function report(t, hard) {
   const weak = C.groupStats(db, state, 'Topic').filter(r => r.right + r.wrong >= 5).sort((a, b) => C.rate(a) - C.rate(b)).slice(0, 3);
-  return [`Kết quả học từ vựng IELTS, ngày ${dm(today())}/${today().slice(0, 4)}`, `Đã học ${t.seen}/${db.words.length} từ, thuộc ${t.known} từ`, `Trả lời đúng ${pct(t.all) || '0%'} (${t.all.right}/${t.all.right + t.all.wrong} lượt)`, `Học liên tiếp ${t.streak} ngày`,
+  return [`Kết quả học từ vựng IELTS, ngày ${dm(today())}/${today().slice(0, 4)}`, `Đã học ${t.seen}/${db.words.length} từ, thuộc ${t.known} từ${t.marked ? ` (trong đó ${t.marked} từ tự đánh dấu)` : ''}`, `Trả lời đúng ${pct(t.all) || '0%'} (${t.all.right}/${t.all.right + t.all.wrong} lượt)`, `Học liên tiếp ${t.streak} ngày`,
     weak.length && `Chủ đề yếu nhất: ${weak.map(r => `${r.label} ${pct(r)}`).join(', ')}`, hard.length && `Từ hay sai: ${hard.slice(0, 8).map(w => w.Lemma).join(', ')}`].filter(Boolean).join('\n');
 }
 async function copy(text, done) {
